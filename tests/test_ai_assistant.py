@@ -212,3 +212,44 @@ class TestPart3FollowupEngine:
         assert result["highlighted_phrase"] == "connection pooling"
         assert "connection pooling" in result["nova_reply"]
         assert result["depth_step"] == 2
+
+
+class TestPart4DiagnosticReport:
+    def test_finish_generates_and_renders_diagnostic_report(self, client, db_path, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        sid = aia.create_interview_session(
+            db_path, role_title="Python Developer: Freshers", focus_topic="DBMS"
+        )
+        client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={
+                "answer": "In my canteen app, splitting orders from menu items fixed prices going out of sync.",
+                "elapsed_seconds": 95,
+            },
+        )
+        client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={
+                "answer": "We used foreign key constraints and third normal form to prevent duplicate updates.",
+                "elapsed_seconds": 180,
+            },
+        )
+
+        resp = client.post(f"/ai-assistant/session/{sid}/finish", follow_redirects=True)
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+
+        assert 'id="ai-diagnostic-report"' in html
+        assert "Confidence" in html
+        assert "Clarity" in html
+        assert "Presence" in html
+        assert "Depth on Each Topic" in html
+        assert "What to Fix" in html
+        assert "Moments to Rewatch" in html
+        assert "01:35" in html
+
+        report = aia.get_interview_report(sid, db_path)
+        assert report is not None
+        assert 0 <= report["overall_score"] <= 100
+        assert len(report["moments"]) == 2
+        assert len(report["fixes"]) >= 1

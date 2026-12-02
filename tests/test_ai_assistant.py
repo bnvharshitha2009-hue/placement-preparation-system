@@ -117,3 +117,98 @@ class TestPart2VideoCallStageUI:
         assert "Completed" in html
         session_data = aia.get_interview_session(sid, db_path)
         assert session_data["status"] == "completed"
+
+
+class TestPart3FollowupEngine:
+    def test_extract_key_phrase_from_user_words(self):
+        answer = (
+            "To stop duplicate data. In my canteen app, splitting orders from menu items "
+            "fixed prices going out of sync."
+        )
+        phrase = aia.extract_key_phrase(answer)
+        assert "prices going out of sync" in phrase.lower()
+
+    def test_turn_endpoint_saves_turns_and_advances_depth(self, client, db_path, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        sid = aia.create_interview_session(
+            db_path, role_title="Python Developer: Freshers", focus_topic="DBMS"
+        )
+        resp1 = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={
+                "answer": "In my canteen app, splitting orders from menu items fixed prices going out of sync.",
+                "elapsed_seconds": 75,
+            },
+        )
+        assert resp1.status_code == 200
+        data1 = resp1.get_json()
+        assert "prices going out of sync" in data1["highlighted_phrase"].lower()
+        assert "DBMS: Going deeper, 2 of 2" == data1["topic_label"]
+        assert "prices going out of sync" in data1["nova_reply"].lower()
+
+        # Second turn completes depth 2 of 2 and transitions to next topic
+        resp2 = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={
+                "answer": "Third normal form removed transitive dependencies and kept the foreign keys clean.",
+                "elapsed_seconds": 140,
+            },
+        )
+        assert resp2.status_code == 200
+        data2 = resp2.get_json()
+        assert data2["topic_step"] == 1
+        assert data2["current_topic"] != "DBMS"
+
+        session_data = aia.get_interview_session(sid, db_path)
+        assert len(session_data["turns"]) == 5  # 1 opening + 2 user + 2 nova
+
+    def test_empty_answer_rejected_with_400(self, client, db_path):
+        sid = aia.create_interview_session(db_path)
+        resp = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={"answer": "   ", "elapsed_seconds": 10},
+        )
+        assert resp.status_code == 400
+        assert "error" in resp.get_json()
+
+    def test_gemini_followup_path_with_mocked_client(self, monkeypatch):
+        class FakeOutput:
+            text = (
+                '{"highlighted_phrase": "connection pooling", '
+                '"nova_reply": "You mentioned connection pooling. How did you size the pool under peak load?", '
+                '"next_topic": "DBMS", "depth_step": 2}'
+            )
+
+        class FakeInteraction:
+            outputs = [FakeOutput()]
+
+        class FakeInteractions:
+            def create(self, **kwargs):
+                return FakeInteraction()
+
+        class FakeClient:
+            def __init__(self, api_key=None):
+                self.interactions = FakeInteractions()
+
+        import sys as _sys
+        import types
+
+        fake_genai = types.SimpleNamespace(Client=FakeClient)
+        fake_google = types.SimpleNamespace(genai=fake_genai)
+        monkeypatch.setitem(_sys.modules, "google", fake_google)
+        monkeypatch.setitem(_sys.modules, "google.genai", fake_genai)
+
+        result = aia.generate_nova_followup(
+            {
+                "role_title": "Python Developer: Freshers",
+                "current_topic": "DBMS",
+                "topic_step": 1,
+                "topic_max_steps": 2,
+                "turns": [],
+            },
+            "We used connection pooling to reduce latency.",
+            api_key="fake-test-key",
+        )
+        assert result["highlighted_phrase"] == "connection pooling"
+        assert "connection pooling" in result["nova_reply"]
+        assert result["depth_step"] == 2

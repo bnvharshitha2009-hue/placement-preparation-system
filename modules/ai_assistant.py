@@ -10,10 +10,28 @@ Provides a conversational mock-interview experience with:
   * Diagnostic report with topic depth, confidence, clarity, presence & fixes
 """
 
-from flask import flash, redirect, render_template, request, url_for
+import json
+import os
+import re
+
+from flask import flash, jsonify, redirect, render_template, request, url_for
 
 from database import db_session, fetch_all, fetch_one
 from modules import auth as auth_module
+
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
+
+FOLLOWUP_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "highlighted_phrase": {"type": "string"},
+        "nova_reply": {"type": "string"},
+        "next_topic": {"type": "string"},
+        "depth_step": {"type": "integer"},
+    },
+    "required": ["highlighted_phrase", "nova_reply", "next_topic", "depth_step"],
+    "additionalProperties": False,
+}
 
 ROLE_PRESETS = (
     "Python Developer: Freshers",
@@ -209,3 +227,216 @@ def handle_finish_request(session_id, db_path):
             (session_id,),
         )
     return redirect(url_for("ai_assistant_session_page", session_id=session_id))
+
+
+_STOP_WORDS = {
+    "i", "me", "my", "we", "our", "you", "your", "it", "its", "the", "a", "an",
+    "and", "or", "but", "in", "on", "at", "to", "for", "of", "with", "by", "from",
+    "is", "was", "are", "were", "be", "been", "being", "have", "has", "had", "do",
+    "did", "does", "that", "this", "these", "those", "so", "as", "if", "because",
+    "about", "into", "which", "who", "what", "when", "where", "how",
+}
+
+
+def extract_key_phrase(answer_text):
+    """
+    Pick a concise 2-5 word phrase from the candidate's own answer so Nova can
+    ask a grounded follow-up ("You mentioned <phrase>...").
+    """
+    cleaned = re.sub(r"\s+", " ", (answer_text or "").strip())
+    if not cleaned:
+        return "your approach"
+
+    # Prefer a trailing or meaningful clause after punctuation or 'fixed'/'built'/'used'
+    m = re.search(
+        r"(?:fixed|built|used|implemented|prevented|caused|avoided|handled)\s+([a-zA-Z0-9\s\-]{4,40})",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if m:
+        phrase = re.split(r"[.,;!?]", m.group(1))[0].strip()
+        words = phrase.split()
+        if 2 <= len(words) <= 6:
+            return " ".join(words[:5])
+
+    clauses = [c.strip() for c in re.split(r"[.,;!?]", cleaned) if c.strip()]
+    best_words = []
+    for clause in clauses:
+        words = [w for w in clause.split() if len(w) > 1]
+        content_words = [w for w in words if w.lower() not in _STOP_WORDS]
+        if len(content_words) >= 2:
+            best_words = words[-5:] if len(words) > 5 else words
+    if best_words:
+        return " ".join(best_words)
+
+    words = cleaned.split()
+    return " ".join(words[:4])
+
+
+def _next_topic_for_session(current_topic):
+    """Advance to the next topic in TOPIC_PRESETS when current topic depth finishes."""
+    try:
+        idx = TOPIC_PRESETS.index(current_topic)
+        return TOPIC_PRESETS[(idx + 1) % len(TOPIC_PRESETS)]
+    except ValueError:
+        return TOPIC_PRESETS[0]
+
+
+def _fallback_followup(session_data, user_answer):
+    """Deterministic, high-quality follow-up when Gemini API is unavailable."""
+    phrase = extract_key_phrase(user_answer)
+    current_topic = session_data["current_topic"]
+    step = int(session_data.get("topic_step", 1))
+    max_steps = int(session_data.get("topic_max_steps", 2))
+
+    if step < max_steps:
+        next_step = step + 1
+        next_topic = current_topic
+        reply = (
+            f"You mentioned {phrase}. What exact trade-off or edge case "
+            f"did you have to handle there, and how did you verify it worked?"
+        )
+    else:
+        next_topic = _next_topic_for_session(current_topic)
+        next_step = 1
+        reply = (
+            f"Got it — especially around {phrase}. Let's shift to {next_topic}: "
+            f"how would you apply those same principles to a larger production scenario?"
+        )
+
+    return {
+        "highlighted_phrase": phrase,
+        "nova_reply": reply,
+        "next_topic": next_topic,
+        "depth_step": next_step,
+    }
+
+
+def generate_nova_followup(session_data, user_answer, api_key=None):
+    """
+    Generate Nova's next follow-up question using Gemini (`google-genai`)
+    when an API key is available, with deterministic fallback otherwise.
+    """
+    key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        return _fallback_followup(session_data, user_answer)
+
+    try:
+        from google import genai  # lazy import so tests without key stay fast
+
+        client = genai.Client(api_key=key)
+        history_lines = [
+            f"{t['speaker'].upper()}: {t['content']}"
+            for t in session_data.get("turns", [])[-6:]
+        ]
+        prompt = (
+            f"You are Nova, an empathetic, sharp technical interviewer for '{session_data['role_title']}'.\n"
+            f"Current topic: {session_data['current_topic']} "
+            f"(step {session_data['topic_step']} of {session_data['topic_max_steps']}).\n"
+            f"Recent transcript:\n" + "\n".join(history_lines) + "\n"
+            f"Candidate just said: {user_answer}\n\n"
+            "Pick an exact 2-5 word phrase from the candidate's latest answer as `highlighted_phrase`, "
+            "and ask a concise, probing follow-up question referencing it. "
+            "If step < topic_max_steps, stay on current_topic and increment depth_step; "
+            "otherwise move to a relevant next_topic and reset depth_step to 1."
+        )
+        interaction = client.interactions.create(
+            model=DEFAULT_GEMINI_MODEL,
+            input=prompt,
+            response_format=FOLLOWUP_JSON_SCHEMA,
+        )
+        raw_text = interaction.outputs[-1].text
+        parsed = json.loads(raw_text)
+        phrase = (parsed.get("highlighted_phrase") or "").strip() or extract_key_phrase(user_answer)
+        reply = (parsed.get("nova_reply") or "").strip()
+        if not reply:
+            return _fallback_followup(session_data, user_answer)
+        return {
+            "highlighted_phrase": phrase,
+            "nova_reply": reply,
+            "next_topic": (parsed.get("next_topic") or session_data["current_topic"]).strip(),
+            "depth_step": max(1, int(parsed.get("depth_step") or 1)),
+        }
+    except Exception:
+        return _fallback_followup(session_data, user_answer)
+
+
+def process_interview_turn(session_id, user_answer, elapsed_seconds, db_path):
+    """Persist the user's answer and Nova's follow-up turn, returning the JSON payload."""
+    session_data = get_interview_session(session_id, db_path)
+    if not session_data:
+        return None, "Interview session not found.", 404
+    if session_data["status"] != "active":
+        return None, "Interview session is already completed.", 400
+
+    cleaned_answer = (user_answer or "").strip()
+    if not cleaned_answer:
+        return None, "Please enter or speak an answer before sending.", 400
+
+    followup = generate_nova_followup(session_data, cleaned_answer)
+    phrase = followup["highlighted_phrase"]
+    nova_reply = followup["nova_reply"]
+    next_topic = followup["next_topic"]
+    depth_step = followup["depth_step"]
+    max_steps = int(session_data.get("topic_max_steps", 2))
+    next_turn_num = len(session_data["turns"]) + 1
+
+    with db_session(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO ai_interview_turns
+                (session_id, turn_number, speaker, topic, content, highlighted_phrase, elapsed_seconds)
+            VALUES (?, ?, 'user', ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                next_turn_num,
+                session_data["current_topic"],
+                cleaned_answer,
+                phrase,
+                int(elapsed_seconds or 0),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO ai_interview_turns
+                (session_id, turn_number, speaker, topic, content, highlighted_phrase, elapsed_seconds)
+            VALUES (?, ?, 'nova', ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                next_turn_num + 1,
+                next_topic,
+                nova_reply,
+                phrase,
+                int(elapsed_seconds or 0),
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE ai_interview_sessions
+            SET current_topic = ?, topic_step = ?
+            WHERE id = ?
+            """,
+            (next_topic, depth_step, session_id),
+        )
+
+    return {
+        "highlighted_phrase": phrase,
+        "nova_reply": nova_reply,
+        "current_topic": next_topic,
+        "topic_step": depth_step,
+        "topic_max_steps": max_steps,
+        "topic_label": f"{next_topic}: Going deeper, {depth_step} of {max_steps}",
+    }, None, 200
+
+
+def handle_turn_request(session_id, db_path):
+    """POST JSON endpoint for submitting an interview answer and receiving Nova's follow-up."""
+    payload = request.get_json(silent=True) or {}
+    answer = payload.get("answer", "")
+    elapsed = payload.get("elapsed_seconds", 0)
+    result, error, status_code = process_interview_turn(session_id, answer, elapsed, db_path)
+    if error:
+        return jsonify({"error": error}), status_code
+    return jsonify(result), 200

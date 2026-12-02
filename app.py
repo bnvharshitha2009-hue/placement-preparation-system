@@ -212,6 +212,10 @@ def register_routes(app):
     def ai_assistant_session_page(session_id):
         return ai_assistant_module.handle_session_request(session_id, app.config["DATABASE"])
 
+    @app.route("/ai-assistant/session/<int:session_id>/turn", methods=["POST"])
+    def ai_assistant_session_turn(session_id):
+        return ai_assistant_module.handle_turn_request(session_id, app.config["DATABASE"])
+
     @app.route("/ai-assistant/session/<int:session_id>/finish", methods=["POST"])
     def ai_assistant_session_finish(session_id):
         return ai_assistant_module.handle_finish_request(session_id, app.config["DATABASE"])

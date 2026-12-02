@@ -82,11 +82,46 @@
           <span class="badge text-bg-success me-2">Quiz Completed</span>
           <strong class="fs-5">{{ general_quiz_result.quiz.title }}</strong>
         </div>
-        <div class="fs-5 fw-bold text-success">
-          Score: {{ general_quiz_result.score }} / {{ general_quiz_result.total }} ({{ general_quiz_result.percentage }}%)
+        <div class="d-flex align-items-center gap-2">
+          <span class="badge text-bg-{{ general_quiz_result.badge }}">
+            Level {{ general_quiz_result.rating }}/5 &middot; {{ general_quiz_result.rating_label }}
+          </span>
+          <span class="fs-5 fw-bold text-success">
+            Score: {{ general_quiz_result.score }} / {{ general_quiz_result.total }} ({{ general_quiz_result.percentage }}%)
+          </span>
         </div>
       </div>
       <div class="card-body p-4">
+        {# Progress Bar & Topic Breakdown Graph for General Quiz Result #}
+        <div class="row g-3 mb-4">
+          <div class="col-lg-5">
+            <div class="stat-box h-100 d-flex flex-column justify-content-center">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="fw-semibold">Quiz Score Progress</span>
+                <span class="fw-bold" style="color: {{ general_quiz_result.color }};">{{ general_quiz_result.percentage }}%</span>
+              </div>
+              <div class="progress mb-2" style="height: 14px;" role="progressbar"
+                   aria-label="{{ general_quiz_result.quiz.title }} score progress"
+                   aria-valuenow="{{ general_quiz_result.percentage }}" aria-valuemin="0" aria-valuemax="100">
+                <div class="progress-bar"
+                     style="width: {{ general_quiz_result.percentage }}%; background: {{ general_quiz_result.color }};"></div>
+              </div>
+              <div class="d-flex justify-content-between small text-muted">
+                <span>{{ general_quiz_result.score }} of {{ general_quiz_result.total }} correct</span>
+                <span>Skill Gap: <strong class="text-white">{{ general_quiz_result.gap }}</strong> ({{ general_quiz_result.priority }})</span>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-7">
+            <div class="stat-box h-100">
+              <div class="small fw-semibold text-muted mb-2">Question-wise Test Result Graph</div>
+              <div style="position: relative; height: 170px; width: 100%;">
+                <canvas id="generalQuizProgressChart" aria-label="General Quiz Progress Bar Graph"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <h5 class="fw-bold mb-3">Review &amp; Solutions:</h5>
         <div class="d-flex flex-column gap-3">
           {% for q in general_quiz_result.review %}
@@ -122,6 +157,51 @@
         </div>
         <div class="mt-4 text-end">
           <a href="{{ url_for('assessment_page', tab='general') }}" class="btn btn-outline-primary">Take Another General Quiz &rarr;</a>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    {# Latest Saved Skill Assessment Progress Graph (shown for logged-in students with prior test results) #}
+    {% if latest_assessment and latest_chart_data %}
+    <div class="card hero-card mb-4" id="latest-assessment-progress-card">
+      <div class="card-header fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+          <span>📊 Your Latest Skill Assessment Progress</span>
+          <span class="small text-muted fw-normal ms-2">
+            Overall: <strong class="text-white">{{ latest_chart_data.average_score }}%</strong> &middot; Avg Level {{ latest_assessment.average_rating }}/5
+          </span>
+        </div>
+        <a href="{{ url_for('assessment_page', student=latest_assessment.student.id) }}" class="btn btn-sm btn-outline-primary">
+          View Full Result Report &rarr;
+        </a>
+      </div>
+      <div class="card-body p-4">
+        <div class="row g-4 align-items-center">
+          <div class="col-lg-7">
+            <div style="position: relative; height: 220px; width: 100%;">
+              <canvas id="latestAssessmentProgressChart" aria-label="Latest Skill Assessment Progress Bar Graph"></canvas>
+            </div>
+          </div>
+          <div class="col-lg-5">
+            <div class="d-flex flex-column gap-3">
+              {% for r in latest_assessment.results %}
+              <div>
+                <div class="d-flex justify-content-between align-items-center small mb-1">
+                  <span class="fw-semibold">{{ r.label }}</span>
+                  <span class="text-muted">
+                    <strong class="text-white">{{ r.progress_percent | int if r.progress_percent == r.progress_percent | int else r.progress_percent }}%</strong>
+                    &middot; Lvl {{ r.rating }}/5
+                  </span>
+                </div>
+                <div class="progress" style="height: 10px;" role="progressbar"
+                     aria-label="{{ r.label }} progress" aria-valuenow="{{ r.progress_percent }}" aria-valuemin="0" aria-valuemax="100">
+                  <div class="progress-bar" style="width: {{ r.progress_percent }}%; background: {{ r.color }};"></div>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -785,6 +865,85 @@
     {% if result.average_score is not none %}&middot; Overall score <strong>{{ result.average_score }}%</strong>{% endif %}
     &middot; Average skill level <strong>{{ result.average_rating }} / 5</strong>
   </p>
+</div>
+
+{# Visual Progress Bar Graph according to Skill Assessment Test Result #}
+{% if chart_data %}
+<div class="card hero-card mb-4" id="skill-assessment-progress-graph">
+  <div class="card-header fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <span>📈 Skill Assessment Progress Graph</span>
+      <div class="small fw-normal text-muted">Category performance progress bars computed from your test results (0–100%)</div>
+    </div>
+    <span class="badge text-bg-{{ chart_data.overall_badge }} px-3 py-2">
+      Overall Score: {{ chart_data.average_score }}% &middot; {{ result.average_rating }} / 5
+    </span>
+  </div>
+  <div class="card-body p-4">
+    <div class="row g-4 align-items-center">
+      {# Left: Chart.js Horizontal Progress Bar Graph #}
+      <div class="col-lg-7">
+        <div class="stat-box h-100">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="small fw-semibold text-secondary">Test Score Progress Bar Graph (%)</span>
+            <span class="small text-muted">Target: 100%</span>
+          </div>
+          <div style="position: relative; height: 260px; width: 100%;">
+            <canvas id="assessmentProgressChart" aria-label="Skill Assessment Progress Bar Graph"></canvas>
+          </div>
+        </div>
+      </div>
+
+      {# Right: Overall & Category Progress Bars Breakdown #}
+      <div class="col-lg-5" id="assessment-progress-bars">
+        <div class="stat-box mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="fw-bold">Overall Test Progress</span>
+            <span class="fw-bold" style="color: {{ chart_data.overall_color }};">{{ chart_data.average_score }}%</span>
+          </div>
+          <div class="progress mb-1" style="height: 14px;" role="progressbar"
+               aria-label="Overall skill assessment progress"
+               aria-valuenow="{{ chart_data.average_score }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar"
+                 style="width: {{ chart_data.average_score }}%; background: {{ chart_data.overall_color }};"></div>
+          </div>
+          <small class="text-muted">Average level {{ result.average_rating }} / 5 across {{ result.results | length }} categories</small>
+        </div>
+
+        <div class="d-flex flex-column gap-3">
+          {% for r in result.results %}
+          <div class="stat-box py-2 px-3">
+            <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+              <span class="fw-semibold small">{{ r.label }}</span>
+              <div class="d-flex align-items-center gap-2">
+                <span class="small fw-bold" style="color: {{ r.color }};">
+                  {{ r.progress_percent | int if r.progress_percent == r.progress_percent | int else r.progress_percent }}%
+                </span>
+                <span class="badge text-bg-{{ r.badge }}" style="font-size: 0.68rem;">{{ r.rating_label }}</span>
+              </div>
+            </div>
+            <div class="progress mb-1" style="height: 10px;" role="progressbar"
+                 aria-label="{{ r.label }} test score progress"
+                 aria-valuenow="{{ r.progress_percent }}" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-bar"
+                   style="width: {{ r.progress_percent }}%; background: {{ r.color }};"></div>
+            </div>
+            <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
+              <span>
+                {% if r.correct_count is not none %}{{ r.correct_count }} / {{ r.total_questions }} correct &middot; {% endif %}
+                Level {{ r.rating }} / 5
+              </span>
+              <span>Gap: <strong class="text-white">{{ r.gap }}</strong> ({{ r.priority }})</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <div class="card mb-4">
   <div class="card-header fw-semibold">Assessment scores, skill levels &amp; gaps</div>
   <div class="table-responsive">
@@ -812,8 +971,8 @@
           </td>
           <td>
             <div class="progress mb-1" style="height: 10px;" role="progressbar"
-                 aria-label="{{ r.label }} rating" aria-valuenow="{{ r.rating }}" aria-valuemin="0" aria-valuemax="5">
-              <div class="progress-bar" style="width: {{ r.rating * 20 }}%"></div>
+                 aria-label="{{ r.label }} rating" aria-valuenow="{{ r.progress_percent }}" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-bar" style="width: {{ r.progress_percent }}%; background: {{ r.color }};"></div>
             </div>
             <small class="text-muted">{{ r.rating }} / 5 &middot; {{ r.rating_label }}</small>
           </td>
@@ -1077,6 +1236,196 @@
       openPagerAt(firstErrorPage);
     }
   }
+})();
+</script>
+{% endif %}
+
+{% if (view == 'result' and chart_data) or (view == 'form' and (general_quiz_result or latest_chart_data)) %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  if (!window.Chart) return;
+
+  function renderProgressBarGraph(canvasId, config) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !config || !config.labels || !config.labels.length) return;
+
+    const labels = config.labels;
+    const scores = config.scores;
+    const colors = config.colors;
+    const rightLabels = config.rightLabels || scores.map((s) => s + "%");
+    const tooltipExtras = config.tooltipExtras || [];
+
+    const progressTrackPlugin = {
+      id: "progressTrackPlugin_" + canvasId,
+      beforeDatasetsDraw(chart) {
+        const { ctx, chartArea, scales } = chart;
+        if (!chartArea || !scales.x || !scales.y) return;
+        const meta = chart.getDatasetMeta(0);
+        const leftX = scales.x.getPixelForValue(0);
+        const rightX = scales.x.getPixelForValue(100);
+        const trackWidth = Math.max(0, rightX - leftX);
+
+        ctx.save();
+        meta.data.forEach((bar) => {
+          const barHeight = bar.height || 20;
+          const topY = bar.y - barHeight / 2;
+          const radius = Math.min(8, barHeight / 2);
+
+          ctx.beginPath();
+          if (ctx.roundRect) {
+            ctx.roundRect(leftX, topY, trackWidth, barHeight, radius);
+          } else {
+            ctx.rect(leftX, topY, trackWidth, barHeight);
+          }
+          ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = "rgba(212, 175, 55, 0.2)";
+          ctx.stroke();
+        });
+        ctx.restore();
+      },
+      afterDatasetsDraw(chart) {
+        const { ctx, scales } = chart;
+        if (!scales.x || !scales.y) return;
+        const meta = chart.getDatasetMeta(0);
+        const rightX = scales.x.getPixelForValue(100);
+
+        ctx.save();
+        ctx.font = "700 12px 'Plus Jakarta Sans', sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "right";
+
+        meta.data.forEach((bar, idx) => {
+          const text = rightLabels[idx] || "";
+          if (!text) return;
+          const textWidth = ctx.measureText(text).width;
+          const pillW = textWidth + 14;
+          const pillH = 20;
+          const pillX = rightX - pillW - 6;
+          const pillY = bar.y - pillH / 2;
+
+          ctx.fillStyle = "rgba(16, 10, 13, 0.78)";
+          ctx.beginPath();
+          if (ctx.roundRect) {
+            ctx.roundRect(pillX, pillY, pillW, pillH, 6);
+          } else {
+            ctx.rect(pillX, pillY, pillW, pillH);
+          }
+          ctx.fill();
+
+          ctx.fillStyle = "#f7efe0";
+          ctx.fillText(text, rightX - 13, bar.y);
+        });
+        ctx.restore();
+      }
+    };
+
+    new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: labels,
+        datasets: [{
+          label: "Test Score (%)",
+          data: scores,
+          backgroundColor: colors,
+          borderColor: colors,
+          borderWidth: 1,
+          borderRadius: 8,
+          borderSkipped: false,
+          barPercentage: 0.62,
+          categoryPercentage: 0.78
+        }]
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: "#1b1015",
+            borderColor: "rgba(212, 175, 55, 0.55)",
+            borderWidth: 1,
+            titleColor: "#f7efe0",
+            bodyColor: "#e2d4bc",
+            padding: 10,
+            callbacks: {
+              label: function (ctx) {
+                const extra = tooltipExtras[ctx.dataIndex];
+                return extra ? " " + extra : " Score: " + ctx.parsed.x + "%";
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            min: 0,
+            max: 100,
+            ticks: {
+              stepSize: 20,
+              color: "#b8a58b",
+              callback: function (v) { return v + "%"; }
+            },
+            grid: { color: "rgba(212, 175, 55, 0.1)" }
+          },
+          y: {
+            ticks: {
+              color: "#f7efe0",
+              font: { weight: "600", size: 12 }
+            },
+            grid: { display: false }
+          }
+        }
+      },
+      plugins: [progressTrackPlugin]
+    });
+  }
+
+  {% if view == 'result' and chart_data %}
+  const resultChart = {{ chart_data | tojson }};
+  renderProgressBarGraph("assessmentProgressChart", {
+    labels: resultChart.labels,
+    scores: resultChart.scores,
+    colors: resultChart.colors,
+    rightLabels: resultChart.scores.map((s, i) =>
+      s + "% · " + resultChart.ratings[i] + "/5 " + resultChart.rating_labels[i]
+    ),
+    tooltipExtras: resultChart.scores.map((s, i) => {
+      const c = resultChart.correct_counts[i];
+      const t = resultChart.total_questions[i];
+      const countTxt = (c !== null && t) ? " (" + c + "/" + t + ")" : "";
+      return "Score: " + s + "%" + countTxt + " · Level " + resultChart.ratings[i] + "/5 · Gap: " + resultChart.gaps[i];
+    })
+  });
+  {% endif %}
+
+  {% if view == 'form' and latest_chart_data %}
+  const latestChart = {{ latest_chart_data | tojson }};
+  renderProgressBarGraph("latestAssessmentProgressChart", {
+    labels: latestChart.labels,
+    scores: latestChart.scores,
+    colors: latestChart.colors,
+    rightLabels: latestChart.scores.map((s, i) =>
+      s + "% · " + latestChart.ratings[i] + "/5"
+    ),
+    tooltipExtras: latestChart.scores.map((s, i) =>
+      "Score: " + s + "% · Level " + latestChart.ratings[i] + "/5 (" + latestChart.rating_labels[i] + ") · Gap: " + latestChart.gaps[i]
+    )
+  });
+  {% endif %}
+
+  {% if view == 'form' and general_quiz_result %}
+  const gqChart = {{ general_quiz_result.chart_data | tojson }};
+  renderProgressBarGraph("generalQuizProgressChart", {
+    labels: gqChart.labels,
+    scores: gqChart.scores,
+    colors: gqChart.colors,
+    rightLabels: gqChart.statuses,
+    tooltipExtras: gqChart.statuses.map((st, i) => gqChart.labels[i] + ": " + st + " (" + gqChart.scores[i] + "%)")
+  });
+  {% endif %}
 })();
 </script>
 {% endif %}

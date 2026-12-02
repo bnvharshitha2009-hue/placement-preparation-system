@@ -510,3 +510,92 @@ class TestCareerRideQuestionSets:
         assert resp.status_code == 400
         assert 'name="question_set" value="3"' in html
         assert "Question Set 3 of 3" in html
+
+
+# ---------------------------------------------------------------------------
+# 6. Skill Assessment Progress Bar Graph (according to test results)
+# ---------------------------------------------------------------------------
+class TestProgressBarGraph:
+    def test_build_assessment_chart_data_from_scores(self):
+        results = am.calculate_skill_gaps(
+            {"aptitude": 1, "coding": 3, "technical": 4, "hr": 5},
+            scores={"aptitude": 0.0, "coding": 60.0, "technical": 80.0, "hr": 100.0},
+        )
+        chart = am.build_assessment_chart_data({
+            "results": results,
+            "average_score": 60.0,
+            "average_rating": 3.2,
+        })
+        assert chart["labels"] == ["Aptitude", "Coding", "Technical Knowledge", "HR & Communication"]
+        assert chart["scores"] == [0.0, 60.0, 80.0, 100.0]
+        assert chart["ratings"] == [1, 3, 4, 5]
+        assert chart["gaps"] == [4, 2, 1, 0]
+        assert chart["colors"] == ["#ef4444", "#f59e0b", "#38bdf8", "#10b981"]
+        assert chart["average_score"] == 60.0
+        assert chart["overall_badge"] == "warning"
+
+    def test_build_assessment_chart_data_falls_back_when_score_missing(self):
+        results = am.calculate_skill_gaps({"aptitude": 2, "coding": 3, "technical": 4, "hr": 5})
+        chart = am.build_assessment_chart_data({
+            "results": results,
+            "average_score": None,
+            "average_rating": 3.5,
+        })
+        assert chart["scores"] == [40.0, 60.0, 80.0, 100.0]
+        assert chart["average_score"] == 70.0
+        assert am.build_assessment_chart_data(None) is None
+
+    def test_result_page_renders_progress_bar_graph_matching_test_scores(self, client):
+        resp = client.post("/assessment", data=valid_form(), follow_redirects=True)
+        html = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+        assert 'id="skill-assessment-progress-graph"' in html
+        assert 'id="assessmentProgressChart"' in html
+        assert "Skill Assessment Progress Graph" in html
+        assert "Overall Test Progress" in html
+        assert "chart.umd.min.js" in html
+        assert "width: 60.0%" in html
+        assert "width: 0.0%" in html
+        assert "width: 80.0%" in html
+        assert "width: 100.0%" in html
+        assert '"scores": [0.0, 60.0, 80.0, 100.0]' in html
+
+    def test_general_quiz_result_renders_progress_bar_and_graph(self, client):
+        resp = client.post(
+            "/assessment",
+            data={
+                "action": "submit_general_quiz",
+                "quiz_slug": "aptitude",
+                "gq_gen_apt_1": "b",
+                "gq_gen_apt_2": "b",
+                "gq_gen_apt_3": "b",
+                "gq_gen_apt_4": "a",
+                "gq_gen_apt_5": "a",
+            },
+        )
+        html = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+        assert "Quiz Score Progress" in html
+        assert 'id="generalQuizProgressChart"' in html
+        assert "width: 60.0%" in html
+        assert "Level 3/5 &middot; Intermediate" in html
+
+    def test_logged_in_student_sees_latest_assessment_progress_graph_on_hub(self, client, db_path):
+        client.post("/login", data={
+            "full_name": "Asha Kumar",
+            "gmail": "asha.graph@gmail.com",
+            "university_name": "NIT Surathkal",
+        })
+        token = rows(db_path, "SELECT verification_token FROM user_logins")[0]["verification_token"]
+        client.get(f"/verify?token={token}")
+
+        client.post(
+            "/assessment",
+            data=valid_form({"aptitude": 5, "coding": 4, "technical": 2, "hr": 3}, email="asha.graph@gmail.com"),
+        )
+
+        hub_html = client.get("/assessment").get_data(as_text=True)
+        assert 'id="latest-assessment-progress-card"' in hub_html
+        assert 'id="latestAssessmentProgressChart"' in hub_html
+        assert '"scores": [100.0, 80.0, 40.0, 60.0]' in hub_html
+        assert "View Full Result Report" in hub_html

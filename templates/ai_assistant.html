@@ -163,26 +163,164 @@
   </section>
 
   {% else %}
-  <!-- Active Session View (Part 2 upgrades this into the full video-call room) -->
-  <section class="card border-0 p-4 rounded-4 ai-stage-card">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-      <div>
-        <span class="badge text-bg-danger me-2">● Recording</span>
+  <!-- Live Video-Call Style Interview Stage -->
+  {% set nova_turns = active_session.turns | selectattr('speaker', 'equalto', 'nova') | list %}
+  {% set user_turns = active_session.turns | selectattr('speaker', 'equalto', 'user') | list %}
+  {% set latest_nova = nova_turns[-1] if nova_turns else None %}
+  {% set latest_user = user_turns[-1] if user_turns else None %}
+
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <a href="{{ url_for('ai_assistant_page') }}" class="btn btn-sm btn-outline-secondary">
+      ← Back to Ai assistant
+    </a>
+    <span class="small text-muted">
+      Session #{{ active_session.id }} • {{ active_session.focus_topic }}
+    </span>
+  </div>
+
+  <section id="ai-video-stage"
+           class="ai-video-stage mb-4"
+           data-session-id="{{ active_session.id }}"
+           data-duration-minutes="{{ active_session.duration_minutes }}"
+           data-session-status="{{ active_session.status }}">
+    <!-- Top Bar: Recording badge, Role title, Timer -->
+    <div class="ai-stage-topbar d-flex justify-content-between align-items-center px-3 px-md-4 py-3">
+      <div class="d-flex align-items-center gap-3">
+        <span class="ai-rec-badge">
+          <span class="ai-rec-dot"></span>
+          <span>{{ 'Completed' if active_session.status == 'completed' else 'Recording' }}</span>
+        </span>
         <span class="fw-semibold text-white">{{ active_session.role_title }}</span>
       </div>
-      <a href="{{ url_for('ai_assistant_page') }}" class="btn btn-sm btn-outline-secondary">
-        ← Back to Ai assistant
-      </a>
-    </div>
-    <div class="p-3 rounded-3 bg-dark bg-opacity-50">
-      <div class="small text-info mb-1">
-        {{ active_session.current_topic }}: Going deeper, {{ active_session.topic_step }} of {{ active_session.topic_max_steps }}
+      <div class="font-monospace small text-muted" id="interview-timer">
+        00:00 / {{ "%02d:00"|format(active_session.duration_minutes) }}
       </div>
-      {% if active_session.turns %}
-      <p class="mb-0 text-white">{{ active_session.turns[-1].content }}</p>
-      {% endif %}
+    </div>
+
+    <div class="p-3 p-md-4">
+      <div class="row g-3">
+        <div class="col-12" id="interview-main-col">
+          <!-- Nova Question Banner -->
+          <div class="ai-question-banner p-3 mb-3">
+            <div class="small fw-semibold mb-1" style="color: #818cf8;" id="nova-question-topic">
+              {{ active_session.current_topic }}: Going deeper, {{ active_session.topic_step }} of {{ active_session.topic_max_steps }}
+            </div>
+            <p class="mb-0 text-white" id="nova-question-text">
+              {% if latest_nova %}
+                {{ latest_nova.content }}
+              {% else %}
+                {{ nova_greeting }}
+              {% endif %}
+            </p>
+          </div>
+
+          <!-- Center Stage: Nova Orb + User PIP -->
+          <div class="ai-stage-center rounded-4 mb-3">
+            <div class="nova-stage-ring is-speaking mb-3" id="nova-stage-ring">
+              <div class="nova-stage-orb" aria-hidden="true">🤖</div>
+            </div>
+            <div class="small text-muted" id="nova-status-text">
+              {% if active_session.status == 'completed' %}
+                Session completed
+              {% else %}
+                Nova is speaking
+              {% endif %}
+            </div>
+
+            <div class="ai-speaker-pill">Nova (AI interviewer)</div>
+
+            <div class="ai-user-pip">
+              <video id="user-webcam-preview" class="d-none" autoplay muted playsinline></video>
+              <div id="user-pip-fallback" class="text-center">
+                <div style="font-size: 1.8rem;">👤</div>
+              </div>
+              <span class="ai-user-pip-label">You</span>
+            </div>
+          </div>
+
+          <!-- Collapsible Transcript / Notes Drawer -->
+          <div id="interview-notes-drawer" class="d-none p-3 mb-3 rounded-3 bg-dark bg-opacity-75 border border-secondary border-opacity-25">
+            <div class="small text-uppercase text-muted fw-semibold mb-2">Conversation Transcript</div>
+            <div id="interview-transcript-history" class="small" style="max-height: 180px; overflow-y: auto;">
+              {% for t in active_session.turns %}
+              <div class="mb-2">
+                <strong class="{{ 'text-warning' if t.speaker == 'nova' else 'text-info' }}">
+                  {{ 'Nova:' if t.speaker == 'nova' else 'You:' }}
+                </strong>
+                <span>{{ t.content }}</span>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <!-- Live User Transcript Bar -->
+          <div id="ai-transcript-bar" class="ai-transcript-bar p-3 mb-3">
+            <span class="fw-semibold me-1" style="color: #818cf8;">You:</span>
+            <span id="user-latest-transcript" class="text-light">
+              {% if latest_user %}
+                {{ latest_user.content }}
+              {% else %}
+                Your spoken or typed answer will appear here...
+              {% endif %}
+            </span>
+          </div>
+
+          <!-- Answer Composer -->
+          {% if active_session.status == 'active' %}
+          <div class="input-group mb-3">
+            <input type="text"
+                   id="interview-answer-input"
+                   class="form-control"
+                   placeholder="Type your answer (or click the mic button to speak)..."
+                   aria-label="Your interview answer">
+            <button type="button" id="send-answer-btn" class="btn btn-primary fw-semibold px-4">
+              Send Answer
+            </button>
+          </div>
+          {% endif %}
+
+          <!-- Bottom Call Controls -->
+          <div class="d-flex justify-content-center align-items-center gap-3 pt-1">
+            <button type="button"
+                    id="toggle-mic-btn"
+                    class="ai-control-btn"
+                    title="Toggle Microphone"
+                    aria-label="Toggle Microphone">
+              🎙️
+            </button>
+            <button type="button"
+                    id="toggle-captions-btn"
+                    class="ai-control-btn is-active"
+                    title="Toggle Captions"
+                    aria-label="Toggle Captions">
+              💬
+            </button>
+            <button type="button"
+                    id="toggle-notes-btn"
+                    class="ai-control-btn"
+                    title="Toggle Transcript History"
+                    aria-label="Toggle Transcript History">
+              📝
+            </button>
+            <form id="leave-interview-form"
+                  method="post"
+                  action="{{ url_for('ai_assistant_session_finish', session_id=active_session.id) }}"
+                  class="m-0">
+              <button type="button"
+                      id="leave-interview-btn"
+                      class="btn btn-danger ai-leave-btn">
+                📞 Leave
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='ai_assistant.js') }}"></script>
 {% endblock %}

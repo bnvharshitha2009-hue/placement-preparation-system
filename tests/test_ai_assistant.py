@@ -83,3 +83,37 @@ class TestPart1SetupAndNavigation:
         resp = client.get("/ai-assistant/session/9999", follow_redirects=True)
         assert resp.status_code == 200
         assert "Interview session not found." in resp.get_data(as_text=True)
+
+
+class TestPart2VideoCallStageUI:
+    def test_video_stage_renders_controls_and_elements(self, client):
+        resp = client.post(
+            "/ai-assistant",
+            data={
+                "role_title": "Full Stack Developer",
+                "focus_topic": "APIs & Backend",
+                "duration_minutes": "20",
+            },
+            follow_redirects=True,
+        )
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert 'id="ai-video-stage"' in html
+        assert "Recording" in html
+        assert "00:00 / 20:00" in html
+        assert "Nova (AI interviewer)" in html
+        assert "You" in html
+        assert 'id="toggle-mic-btn"' in html
+        assert 'id="toggle-captions-btn"' in html
+        assert 'id="toggle-notes-btn"' in html
+        assert 'id="leave-interview-btn"' in html
+        assert "ai_assistant.js" in html
+
+    def test_leave_button_marks_session_completed(self, client, db_path):
+        sid = aia.create_interview_session(db_path, role_title="Data Analyst")
+        resp = client.post(f"/ai-assistant/session/{sid}/finish", follow_redirects=True)
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert "Completed" in html
+        session_data = aia.get_interview_session(sid, db_path)
+        assert session_data["status"] == "completed"

@@ -1320,3 +1320,212 @@ input[type="time"]::-webkit-calendar-picker-indicator {
       scale(0.15);
   }
 }
+
+
+/* ==========================================================================
+   AI Assistant — Nova Live Interviewer Stage
+   ========================================================================== */
+.ai-hero-card {
+  background: radial-gradient(circle at top left, rgba(79, 70, 229, 0.22), rgba(17, 24, 39, 0.92) 65%);
+  border: 1px solid rgba(129, 140, 248, 0.28);
+}
+
+.nova-intro-bubble {
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.nova-avatar-orb {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #a5b4fc, #6366f1 65%, #3730a3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  box-shadow: 0 0 24px rgba(99, 102, 241, 0.45);
+}
+
+.ai-feature-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.2);
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+}
+
+.ai-setup-card,
+.ai-history-card {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+}
+
+.ai-video-stage {
+  background: #131620;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.ai-stage-topbar {
+  background: rgba(15, 18, 28, 0.95);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ai-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 999px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ai-rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: novaPulse 1.5s infinite ease-in-out;
+}
+
+.ai-question-banner {
+  background: rgba(26, 31, 46, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+}
+
+.ai-phrase-highlight {
+  background: rgba(99, 102, 241, 0.32);
+  color: #e0e7ff;
+  padding: 0.1rem 0.38rem;
+  border-radius: 5px;
+  border-bottom: 2px solid #818cf8;
+}
+
+.ai-stage-center {
+  position: relative;
+  min-height: 290px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, rgba(99, 102, 241, 0.12) 0%, rgba(19, 22, 32, 0) 68%);
+}
+
+.nova-stage-ring {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  border: 2px solid rgba(129, 140, 248, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.nova-stage-ring.is-speaking {
+  box-shadow: 0 0 0 12px rgba(99, 102, 241, 0.14), 0 0 36px rgba(99, 102, 241, 0.45);
+  animation: novaPulse 1.6s infinite ease-in-out;
+}
+
+.nova-stage-orb {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #c7d2fe, #6366f1 62%, #312e81);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.3rem;
+}
+
+.ai-speaker-pill {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 8px;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.78rem;
+  color: #e2e8f0;
+}
+
+.ai-user-pip {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  width: 148px;
+  height: 92px;
+  border-radius: 12px;
+  background: #1e2433;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-user-pip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ai-user-pip-label {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+}
+
+.ai-transcript-bar {
+  background: rgba(20, 24, 36, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 12px;
+}
+
+.ai-control-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #232838;
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.ai-control-btn.is-active {
+  background: #6366f1;
+  border-color: #818cf8;
+  color: #ffffff;
+}
+
+.ai-leave-btn {
+  border-radius: 999px;
+  padding: 0.5rem 1.25rem;
+  font-weight: 600;
+}
+
+@keyframes novaPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.04); opacity: 0.88; }
+}

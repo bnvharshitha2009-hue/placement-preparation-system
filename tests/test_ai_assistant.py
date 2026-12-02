@@ -52,7 +52,7 @@ class TestPart1SetupAndNavigation:
         assert resp.status_code == 200
         html = resp.get_data(as_text=True)
         assert "An interviewer that listens to the answer." in html
-        assert "Nova" in html
+        assert "Draco" in html
         assert "A real conversation" in html
         assert "Follow-ups from your own words" in html
         assert "A report that says what to fix" in html
@@ -101,7 +101,7 @@ class TestPart2VideoCallStageUI:
         assert 'id="ai-video-stage"' in html
         assert "Recording" in html
         assert "00:00 / 20:00" in html
-        assert "Nova (AI interviewer)" in html
+        assert "Draco (AI interviewer)" in html
         assert "You" in html
         assert 'id="toggle-mic-btn"' in html
         assert 'id="toggle-captions-btn"' in html

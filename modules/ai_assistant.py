@@ -1,7 +1,7 @@
 """
 modules/ai_assistant.py
 =======================
-AI Assistant ("Nova — Your AI Interviewer") module.
+AI Assistant ("Draco — Your AI Interviewer") module.
 
 Provides a conversational mock-interview experience with:
   * Role/topic & duration setup
@@ -10,6 +10,7 @@ Provides a conversational mock-interview experience with:
   * Diagnostic report with topic depth, confidence, clarity, presence & fixes
 """
 
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 import json
 import os
 import re
@@ -19,7 +20,9 @@ from flask import flash, jsonify, redirect, render_template, request, url_for
 from database import db_session, fetch_all, fetch_one
 from modules import auth as auth_module
 
-DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
+DRACO_GEMINI_MODEL = os.getenv("DRACO_GEMINI_MODEL", "gemini-2.5-flash")
+DRACO_TIMEOUT_SECONDS = float(os.getenv("DRACO_TIMEOUT_SECONDS", "4.5"))
+_CLIENT_CACHE = {}
 
 FOLLOWUP_JSON_SCHEMA = {
     "type": "object",
@@ -52,10 +55,11 @@ TOPIC_PRESETS = (
 
 DURATION_OPTIONS = (10, 20, 30)
 
-NOVA_GREETING = (
-    "Hi, I'm Nova. Tell me about a project you're proud of, "
+DRACO_GREETING = (
+    "Hi, I'm Draco. Tell me about a project you're proud of, "
     "and I'll ask about the parts you actually built."
 )
+NOVA_GREETING = DRACO_GREETING
 
 
 def _resolve_active_student_id(db_path):
@@ -84,7 +88,7 @@ def create_interview_session(
         duration = 20
 
     opening_prompt = (
-        f"Hi, I'm Nova. Let's practise for {role}. "
+        f"Hi, I'm Draco. Let's practise for {role}. "
         f"Tell me about a project you're proud of related to {topic}, "
         "and I'll ask about the parts you actually built."
     )
@@ -301,7 +305,7 @@ def generate_interview_report(session_data, db_path):
         fixes.append(
             {
                 "title": "Stay longer on follow-up probes",
-                "advice": "Answer at least 2-3 follow-ups so Nova can test depth beyond your opening summary.",
+                "advice": "Answer at least 2-3 follow-ups so Draco can test depth beyond your opening summary.",
             }
         )
     if avg_words < 15:
@@ -327,7 +331,7 @@ def generate_interview_report(session_data, db_path):
                 "topic": t["topic"],
                 "quote": t["content"],
                 "highlighted_phrase": t.get("highlighted_phrase") or "",
-                "note": "Nova probed this phrase to verify real implementation ownership.",
+                "note": "Draco probed this phrase to verify real implementation ownership.",
             }
         )
 
@@ -483,39 +487,55 @@ def _fallback_followup(session_data, user_answer):
     }
 
 
-def generate_nova_followup(session_data, user_answer, api_key=None):
+def _get_genai_client(api_key):
+    """Return a cached google-genai Client for the given key (fast reuse)."""
+    from google import genai
+
+    client = _CLIENT_CACHE.get(api_key)
+    # Re-instantiate if genai.Client was monkeypatched in tests
+    if client is None or type(client) is not getattr(genai, "Client", type(client)):
+        client = genai.Client(api_key=api_key)
+        _CLIENT_CACHE[api_key] = client
+    return client
+
+
+def generate_draco_followup(session_data, user_answer, api_key=None):
     """
-    Generate Nova's next follow-up question using Gemini (`google-genai`)
-    when an API key is available, with deterministic fallback otherwise.
+    Generate Draco's next follow-up question using Gemini (`google-genai`)
+    when an API key is available, with fast timeout and deterministic fallback.
     """
     key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         return _fallback_followup(session_data, user_answer)
 
     try:
-        from google import genai  # lazy import so tests without key stay fast
-
-        client = genai.Client(api_key=key)
+        client = _get_genai_client(key)
         history_lines = [
             f"{t['speaker'].upper()}: {t['content']}"
-            for t in session_data.get("turns", [])[-6:]
+            for t in session_data.get("turns", [])[-3:]
         ]
         prompt = (
-            f"You are Nova, an empathetic, sharp technical interviewer for '{session_data['role_title']}'.\n"
-            f"Current topic: {session_data['current_topic']} "
-            f"(step {session_data['topic_step']} of {session_data['topic_max_steps']}).\n"
-            f"Recent transcript:\n" + "\n".join(history_lines) + "\n"
-            f"Candidate just said: {user_answer}\n\n"
-            "Pick an exact 2-5 word phrase from the candidate's latest answer as `highlighted_phrase`, "
-            "and ask a concise, probing follow-up question referencing it. "
-            "If step < topic_max_steps, stay on current_topic and increment depth_step; "
-            "otherwise move to a relevant next_topic and reset depth_step to 1."
+            f"You are Draco, a sharp technical interviewer for '{session_data['role_title']}'.\n"
+            f"Topic: {session_data['current_topic']} "
+            f"(step {session_data['topic_step']}/{session_data['topic_max_steps']}).\n"
+            + ("\n".join(history_lines) + "\n" if history_lines else "")
+            + f"Candidate: {user_answer}\n"
+            "Return JSON: `highlighted_phrase` (exact 2-5 words from Candidate), "
+            "`nova_reply` (1 concise probing follow-up referencing that phrase), "
+            "`next_topic`, `depth_step`."
         )
-        interaction = client.interactions.create(
-            model=DEFAULT_GEMINI_MODEL,
-            input=prompt,
-            response_format=FOLLOWUP_JSON_SCHEMA,
-        )
+
+        def _call_model():
+            return client.interactions.create(
+                model=DRACO_GEMINI_MODEL,
+                input=prompt,
+                response_format=FOLLOWUP_JSON_SCHEMA,
+            )
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(_call_model)
+            interaction = future.result(timeout=DRACO_TIMEOUT_SECONDS)
+
         raw_text = interaction.outputs[-1].text
         parsed = json.loads(raw_text)
         phrase = (parsed.get("highlighted_phrase") or "").strip() or extract_key_phrase(user_answer)
@@ -528,12 +548,15 @@ def generate_nova_followup(session_data, user_answer, api_key=None):
             "next_topic": (parsed.get("next_topic") or session_data["current_topic"]).strip(),
             "depth_step": max(1, int(parsed.get("depth_step") or 1)),
         }
-    except Exception:
+    except (FuturesTimeoutError, Exception):
         return _fallback_followup(session_data, user_answer)
 
 
+generate_nova_followup = generate_draco_followup
+
+
 def process_interview_turn(session_id, user_answer, elapsed_seconds, db_path):
-    """Persist the user's answer and Nova's follow-up turn, returning the JSON payload."""
+    """Persist the user's answer and Draco's follow-up turn, returning the JSON payload."""
     session_data = get_interview_session(session_id, db_path)
     if not session_data:
         return None, "Interview session not found.", 404
@@ -544,7 +567,7 @@ def process_interview_turn(session_id, user_answer, elapsed_seconds, db_path):
     if not cleaned_answer:
         return None, "Please enter or speak an answer before sending.", 400
 
-    followup = generate_nova_followup(session_data, cleaned_answer)
+    followup = generate_draco_followup(session_data, cleaned_answer)
     phrase = followup["highlighted_phrase"]
     nova_reply = followup["nova_reply"]
     next_topic = followup["next_topic"]

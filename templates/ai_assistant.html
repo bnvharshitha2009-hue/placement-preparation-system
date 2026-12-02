@@ -317,6 +317,113 @@
       </div>
     </div>
   </section>
+
+  {% if report %}
+  <!-- Diagnostic Interview Report ("A report that says what to fix") -->
+  <section id="ai-diagnostic-report" class="card border-0 ai-history-card p-4 rounded-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+      <div>
+        <span class="badge rounded-pill text-bg-success mb-2">📋 Diagnostic Report</span>
+        <h2 class="h4 fw-bold text-white mb-1">What to Fix &amp; Topic Depth</h2>
+        <p class="small text-muted mb-0">{{ report.summary }}</p>
+      </div>
+      <div class="text-end">
+        <div class="small text-muted text-uppercase">Overall Score</div>
+        <div class="display-6 fw-bold text-warning">{{ report.overall_score }}<span class="fs-5 text-muted">/100</span></div>
+      </div>
+    </div>
+
+    <!-- Confidence, Clarity, Presence -->
+    <div class="row g-3 mb-4">
+      <div class="col-md-4">
+        <div class="p-3 rounded-3 bg-dark bg-opacity-50 border border-secondary border-opacity-25">
+          <div class="d-flex justify-content-between small mb-1">
+            <span class="fw-semibold text-white">Confidence</span>
+            <span class="text-info fw-bold">{{ report.confidence_score }}%</span>
+          </div>
+          <div class="progress" style="height: 8px;">
+            <div class="progress-bar bg-info" style="width: {{ report.confidence_score }}%;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="p-3 rounded-3 bg-dark bg-opacity-50 border border-secondary border-opacity-25">
+          <div class="d-flex justify-content-between small mb-1">
+            <span class="fw-semibold text-white">Clarity</span>
+            <span class="text-success fw-bold">{{ report.clarity_score }}%</span>
+          </div>
+          <div class="progress" style="height: 8px;">
+            <div class="progress-bar bg-success" style="width: {{ report.clarity_score }}%;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="p-3 rounded-3 bg-dark bg-opacity-50 border border-secondary border-opacity-25">
+          <div class="d-flex justify-content-between small mb-1">
+            <span class="fw-semibold text-white">Presence</span>
+            <span class="text-warning fw-bold">{{ report.presence_score }}%</span>
+          </div>
+          <div class="progress" style="height: 8px;">
+            <div class="progress-bar bg-warning" style="width: {{ report.presence_score }}%;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Topic Depth & What to Fix -->
+    <div class="row g-4 mb-4">
+      <div class="col-lg-6">
+        <h3 class="h6 fw-bold text-white mb-3">Depth on Each Topic</h3>
+        <div class="d-flex flex-column gap-2">
+          {% for item in report.topic_depth %}
+          <div class="p-3 rounded-3 bg-dark bg-opacity-50 border border-secondary border-opacity-25">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-semibold text-white">{{ item.topic }}</span>
+              <span class="badge text-bg-primary">{{ item.score }}/100</span>
+            </div>
+            <p class="small text-muted mb-0">{{ item.feedback }}</p>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="col-lg-6">
+        <h3 class="h6 fw-bold text-white mb-3">What to Fix</h3>
+        <div class="d-flex flex-column gap-2">
+          {% for fix in report.fixes %}
+          <div class="p-3 rounded-3 bg-dark bg-opacity-50 border border-warning border-opacity-25">
+            <div class="fw-semibold text-warning small mb-1">🔧 {{ fix.title }}</div>
+            <p class="small text-light mb-0">{{ fix.advice }}</p>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Moments to Rewatch / Review -->
+    <div>
+      <h3 class="h6 fw-bold text-white mb-3">Moments to Rewatch</h3>
+      {% if report.moments %}
+      <div class="d-flex flex-column gap-2">
+        {% for m in report.moments %}
+        <div class="p-3 rounded-3 bg-dark bg-opacity-50 border border-secondary border-opacity-25">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="badge text-bg-secondary font-monospace">{{ m.timestamp_label }} • {{ m.topic }}</span>
+            {% if m.highlighted_phrase %}
+            <span class="ai-phrase-highlight small">{{ m.highlighted_phrase }}</span>
+            {% endif %}
+          </div>
+          <p class="small text-white mb-1">"{{ m.quote }}"</p>
+          <div class="small text-muted">{{ m.note }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="small text-muted mb-0">No candidate answers were recorded before leaving.</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
   {% endif %}
 </div>
 {% endblock %}

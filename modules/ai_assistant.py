@@ -203,6 +203,7 @@ def handle_session_request(session_id, db_path):
 
     student_id = _resolve_active_student_id(db_path)
     sessions = list_interview_sessions(student_id=student_id, db_path=db_path)
+    report = get_interview_report(session_id, db_path) if session_data["status"] == "completed" else None
     return render_template(
         "ai_assistant.html",
         role_presets=ROLE_PRESETS,
@@ -211,12 +212,135 @@ def handle_session_request(session_id, db_path):
         nova_greeting=NOVA_GREETING,
         sessions=sessions,
         active_session=session_data,
-        report=None,
+        report=report,
     )
 
 
+def _format_timestamp(seconds):
+    sec = max(0, int(seconds or 0))
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
+
+def get_interview_report(session_id, db_path):
+    """Fetch and deserialize a stored interview report for a session."""
+    row = fetch_one(
+        "SELECT * FROM ai_interview_reports WHERE session_id = ?",
+        (session_id,),
+        db_path=db_path,
+    )
+    if not row:
+        return None
+    data = dict(row)
+    data["topic_depth"] = json.loads(data["topic_depth_json"])
+    data["fixes"] = json.loads(data["fixes_json"])
+    data["moments"] = json.loads(data["moments_json"])
+    return data
+
+
+def generate_interview_report(session_data, db_path):
+    """Compute, persist, and return the diagnostic report for a completed session."""
+    existing = get_interview_report(session_data["id"], db_path)
+    if existing:
+        return existing
+
+    user_turns = [t for t in session_data["turns"] if t["speaker"] == "user"]
+    total_words = sum(len(t["content"].split()) for t in user_turns)
+    avg_words = (total_words / len(user_turns)) if user_turns else 0
+
+    # Score heuristics grounded in actual transcript depth & clarity
+    base_depth = min(92, 48 + len(user_turns) * 10 + int(min(avg_words, 30) * 0.6))
+    confidence = min(95, 52 + len(user_turns) * 9 + (6 if avg_words >= 12 else 0))
+    clarity = min(94, 50 + int(min(avg_words, 28) * 1.1) + (5 if len(user_turns) >= 2 else 0))
+    presence = min(93, 55 + len(user_turns) * 8)
+    overall = round((base_depth + confidence + clarity + presence) / 4)
+
+    # Per-topic depth breakdown
+    topic_map = {}
+    for t in user_turns:
+        topic = t["topic"]
+        topic_map.setdefault(topic, []).append(t)
+
+    if not topic_map:
+        topic_map[session_data["focus_topic"]] = []
+
+    topic_depth = []
+    for topic, turns in topic_map.items():
+        words = sum(len(x["content"].split()) for x in turns)
+        t_score = min(95, 45 + len(turns) * 14 + int(min(words, 40) * 0.4)) if turns else 35
+        feedback = (
+            f"Covered {len(turns)} follow-up(s) with concrete project context."
+            if turns
+            else "No spoken/typed response recorded for this topic yet."
+        )
+        topic_depth.append(
+            {"topic": topic, "score": t_score, "turns": len(turns), "feedback": feedback}
+        )
+
+    fixes = []
+    if len(user_turns) < 2:
+        fixes.append(
+            {
+                "title": "Stay longer on follow-up probes",
+                "advice": "Answer at least 2-3 follow-ups so Nova can test depth beyond your opening summary.",
+            }
+        )
+    if avg_words < 15:
+        fixes.append(
+            {
+                "title": "Add concrete architecture & trade-off details",
+                "advice": "Expand answers with specific constraints, schemas, or edge cases you resolved.",
+            }
+        )
+    fixes.append(
+        {
+            "title": "Quantify impact in your project explanations",
+            "advice": "Mention measurable outcomes (latency, accuracy, or bugs prevented) when describing what you built.",
+        }
+    )
+
+    moments = []
+    for t in user_turns[:4]:
+        moments.append(
+            {
+                "turn_number": t["turn_number"],
+                "timestamp_label": _format_timestamp(t["elapsed_seconds"]),
+                "topic": t["topic"],
+                "quote": t["content"],
+                "highlighted_phrase": t.get("highlighted_phrase") or "",
+                "note": "Nova probed this phrase to verify real implementation ownership.",
+            }
+        )
+
+    summary = (
+        f"Completed {len(user_turns)} response(s) across {len(topic_depth)} topic(s) "
+        f"for {session_data['role_title']}."
+    )
+
+    with db_session(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO ai_interview_reports
+                (session_id, overall_score, confidence_score, clarity_score, presence_score,
+                 topic_depth_json, fixes_json, moments_json, summary)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_data["id"],
+                overall,
+                confidence,
+                clarity,
+                presence,
+                json.dumps(topic_depth),
+                json.dumps(fixes),
+                json.dumps(moments),
+                summary,
+            ),
+        )
+    return get_interview_report(session_data["id"], db_path)
+
+
 def handle_finish_request(session_id, db_path):
-    """POST: mark an interview session completed (report added in Part 4)."""
+    """POST: mark an interview session completed and generate its diagnostic report."""
     with db_session(db_path) as conn:
         conn.execute(
             """
@@ -226,6 +350,9 @@ def handle_finish_request(session_id, db_path):
             """,
             (session_id,),
         )
+    session_data = get_interview_session(session_id, db_path)
+    if session_data:
+        generate_interview_report(session_data, db_path)
     return redirect(url_for("ai_assistant_session_page", session_id=session_id))
 
 

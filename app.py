@@ -23,6 +23,7 @@ import os
 from flask import Flask, render_template, request
 
 from database import DEFAULT_DB_PATH, init_db
+from modules import ai_assistant as ai_assistant_module  # AI Assistant (Nova Interviewer)
 from modules import assessment as assessment_module  # Member 1's feature
 from modules import auth as auth_module              # User Gmail + University verification
 from modules import planner as planner_module        # Member 2's feature
@@ -66,6 +67,15 @@ MODULES = {
         "summary": "Track practice results and task completion with charts.",
         "endpoint": "progress_page",
         "module_file": "progress.py",
+        "ready": True,
+    },
+    "ai_assistant": {
+        "title": "Ai assistant",
+        "icon": "🤖",
+        "member": "Harjun",
+        "summary": "Practise live conversational mock interviews with Nova, your AI interviewer.",
+        "endpoint": "ai_assistant_page",
+        "module_file": "ai_assistant.py",
         "ready": True,
     },
 }
@@ -193,6 +203,14 @@ def register_routes(app):
     def progress_page():
         # Member 3: all the work is done in modules/progress.py.
         return progress_module.handle_progress_request(app.config["DATABASE"])
+
+    @app.route("/ai-assistant", methods=["GET", "POST"])
+    def ai_assistant_page():
+        return ai_assistant_module.handle_ai_assistant_request(app.config["DATABASE"])
+
+    @app.route("/ai-assistant/session/<int:session_id>", methods=["GET"])
+    def ai_assistant_session_page(session_id):
+        return ai_assistant_module.handle_session_request(session_id, app.config["DATABASE"])
 
 
 # "python app.py" starts the development server.

@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Ai assistant — Nova AI Interviewer | HOGWARTS PLACEMENT HUB{% endblock %}
+
+{% block content %}
+<div class="ai-assistant-page">
+  {% if not active_session %}
+  <!-- Hero & Setup View (matching Nova AI Interviewer design) -->
+  <section class="ai-hero-card p-4 p-lg-5 mb-4 rounded-4">
+    <div class="row align-items-center g-4">
+      <div class="col-lg-7">
+        <span class="badge rounded-pill text-bg-primary mb-3 px-3 py-2">
+          🤖 Ai assistant • Nova Live Mock Interview
+        </span>
+        <h1 class="display-5 fw-bold mb-4 text-white">
+          An interviewer that listens to the answer.
+        </h1>
+
+        <!-- Nova Speech Bubble -->
+        <div class="nova-intro-bubble d-flex align-items-start gap-3 p-3 p-md-4 rounded-4 mb-4">
+          <div class="nova-avatar-orb flex-shrink-0" aria-hidden="true">
+            <span class="nova-face">🤖</span>
+          </div>
+          <div>
+            <p class="mb-1 text-white fs-6">
+              Hi, I'm <strong>Nova</strong>. Tell me about a project you're proud of,
+              and I'll ask about the parts you actually built.
+            </p>
+            <span class="small text-muted">Nova, your AI interviewer</span>
+          </div>
+        </div>
+
+        <!-- Three Value Propositions -->
+        <div class="d-flex flex-column gap-3">
+          <div class="d-flex align-items-start gap-3">
+            <div class="ai-feature-icon flex-shrink-0">🎙️</div>
+            <div>
+              <h2 class="h6 fw-bold mb-1 text-white">A real conversation</h2>
+              <p class="small text-muted mb-0">
+                Talk, pause to think, interrupt. It feels like a video call, not a form.
+              </p>
+            </div>
+          </div>
+          <div class="d-flex align-items-start gap-3">
+            <div class="ai-feature-icon flex-shrink-0">💬</div>
+            <div>
+              <h2 class="h6 fw-bold mb-1 text-white">Follow-ups from your own words</h2>
+              <p class="small text-muted mb-0">
+                Nova digs into what you just said, so a memorised answer doesn't get far.
+              </p>
+            </div>
+          </div>
+          <div class="d-flex align-items-start gap-3">
+            <div class="ai-feature-icon flex-shrink-0">📋</div>
+            <div>
+              <h2 class="h6 fw-bold mb-1 text-white">A report that says what to fix</h2>
+              <p class="small text-muted mb-0">
+                Depth on each topic, confidence, clarity and presence, with moments to rewatch.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interview Setup Card -->
+      <div class="col-lg-5">
+        <div class="card border-0 shadow-lg ai-setup-card p-4 rounded-4">
+          <h2 class="h5 fw-bold mb-1 text-white">Start a Mock Interview</h2>
+          <p class="small text-muted mb-3">
+            Choose your target role, focus topic, and session length.
+          </p>
+          <form method="post" action="{{ url_for('ai_assistant_page') }}" id="start-interview-form">
+            <div class="mb-3">
+              <label for="role_title" class="form-label small fw-semibold">Target Role</label>
+              <select class="form-select" id="role_title" name="role_title">
+                {% for role in role_presets %}
+                <option value="{{ role }}">{{ role }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="mb-3">
+              <label for="focus_topic" class="form-label small fw-semibold">Starting Focus Topic</label>
+              <select class="form-select" id="focus_topic" name="focus_topic">
+                {% for topic in topic_presets %}
+                <option value="{{ topic }}">{{ topic }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="mb-4">
+              <label for="duration_minutes" class="form-label small fw-semibold">Duration</label>
+              <select class="form-select" id="duration_minutes" name="duration_minutes">
+                {% for mins in duration_options %}
+                <option value="{{ mins }}" {% if mins == 20 %}selected{% endif %}>{{ mins }} minutes</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 fw-semibold py-2">
+              🎥 Start Interview with Nova
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Recent Interview Sessions -->
+  <section class="card border-0 ai-history-card p-4 rounded-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2 class="h5 fw-bold mb-0">Recent Interview Sessions</h2>
+      <span class="badge text-bg-secondary">{{ sessions|length }} total</span>
+    </div>
+    {% if sessions %}
+    <div class="table-responsive">
+      <table class="table table-dark table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Focus Topic</th>
+            <th>Duration</th>
+            <th>Status</th>
+            <th>Score</th>
+            <th class="text-end">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in sessions %}
+          <tr>
+            <td class="fw-semibold">{{ s.role_title }}</td>
+            <td>{{ s.focus_topic }}</td>
+            <td>{{ s.duration_minutes }} min</td>
+            <td>
+              {% if s.status == 'completed' %}
+              <span class="badge text-bg-success">Completed</span>
+              {% else %}
+              <span class="badge text-bg-warning">In Progress</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if s.overall_score is not none %}
+              <span class="fw-bold text-warning">{{ s.overall_score }}/100</span>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              <a href="{{ url_for('ai_assistant_session_page', session_id=s.id) }}"
+                 class="btn btn-sm btn-outline-light">
+                {% if s.status == 'completed' %}View Session{% else %}Resume{% endif %}
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted mb-0 small">
+      No mock interviews yet. Start your first conversation with Nova above!
+    </p>
+    {% endif %}
+  </section>
+
+  {% else %}
+  <!-- Active Session View (Part 2 upgrades this into the full video-call room) -->
+  <section class="card border-0 p-4 rounded-4 ai-stage-card">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div>
+        <span class="badge text-bg-danger me-2">● Recording</span>
+        <span class="fw-semibold text-white">{{ active_session.role_title }}</span>
+      </div>
+      <a href="{{ url_for('ai_assistant_page') }}" class="btn btn-sm btn-outline-secondary">
+        ← Back to Ai assistant
+      </a>
+    </div>
+    <div class="p-3 rounded-3 bg-dark bg-opacity-50">
+      <div class="small text-info mb-1">
+        {{ active_session.current_topic }}: Going deeper, {{ active_session.topic_step }} of {{ active_session.topic_max_steps }}
+      </div>
+      {% if active_session.turns %}
+      <p class="mb-0 text-white">{{ active_session.turns[-1].content }}</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -153,6 +153,50 @@ CREATE TABLE IF NOT EXISTS company_ai_tests (
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS ai_interview_sessions (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id       INTEGER,
+    role_title       TEXT NOT NULL,
+    focus_topic      TEXT NOT NULL,
+    duration_minutes INTEGER NOT NULL DEFAULT 20,
+    current_topic    TEXT NOT NULL,
+    topic_step       INTEGER NOT NULL DEFAULT 1,
+    topic_max_steps  INTEGER NOT NULL DEFAULT 2,
+    status           TEXT NOT NULL DEFAULT 'active'
+                     CHECK (status IN ('active', 'completed')),
+    started_at       TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    ended_at         TEXT,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS ai_interview_turns (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id         INTEGER NOT NULL,
+    turn_number        INTEGER NOT NULL,
+    speaker            TEXT NOT NULL CHECK (speaker IN ('nova', 'user')),
+    topic              TEXT NOT NULL,
+    content            TEXT NOT NULL,
+    highlighted_phrase TEXT,
+    elapsed_seconds    INTEGER NOT NULL DEFAULT 0,
+    created_at         TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (session_id) REFERENCES ai_interview_sessions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ai_interview_reports (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id         INTEGER NOT NULL UNIQUE,
+    overall_score      INTEGER NOT NULL CHECK (overall_score BETWEEN 0 AND 100),
+    confidence_score   INTEGER NOT NULL CHECK (confidence_score BETWEEN 0 AND 100),
+    clarity_score      INTEGER NOT NULL CHECK (clarity_score BETWEEN 0 AND 100),
+    presence_score     INTEGER NOT NULL CHECK (presence_score BETWEEN 0 AND 100),
+    topic_depth_json   TEXT NOT NULL,
+    fixes_json         TEXT NOT NULL,
+    moments_json       TEXT NOT NULL,
+    summary            TEXT NOT NULL,
+    created_at         TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    FOREIGN KEY (session_id) REFERENCES ai_interview_sessions(id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_skill_assessments_student ON skill_assessments(student_id);
 CREATE INDEX IF NOT EXISTS idx_preparation_tasks_student ON preparation_tasks(student_id);
 CREATE INDEX IF NOT EXISTS idx_preparation_tasks_status  ON preparation_tasks(status);
@@ -160,6 +204,8 @@ CREATE INDEX IF NOT EXISTS idx_practice_results_student  ON practice_results(stu
 CREATE INDEX IF NOT EXISTS idx_user_logins_gmail         ON user_logins(gmail);
 CREATE INDEX IF NOT EXISTS idx_ai_question_sets_student  ON ai_question_sets(student_id);
 CREATE INDEX IF NOT EXISTS idx_company_ai_tests_slug     ON company_ai_tests(company_slug);
+CREATE INDEX IF NOT EXISTS idx_ai_interview_sessions_std ON ai_interview_sessions(student_id);
+CREATE INDEX IF NOT EXISTS idx_ai_interview_turns_sess   ON ai_interview_turns(session_id);
 """
 
 # Names of the tables created above (handy for checks and documentation).
@@ -171,6 +217,9 @@ TABLE_NAMES = (
     "user_logins",
     "ai_question_sets",
     "company_ai_tests",
+    "ai_interview_sessions",
+    "ai_interview_turns",
+    "ai_interview_reports",
 )
 
 

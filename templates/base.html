@@ -77,6 +77,12 @@
             </a>
           </li>
           <li class="nav-item">
+            <a class="nav-link {{ 'active' if request.endpoint and request.endpoint.startswith('ai_assistant') }}"
+               href="{{ url_for('ai_assistant_page') }}">
+              <span>🤖</span><span>Ai assistant</span>
+            </a>
+          </li>
+          <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint == 'profile_page' }}"
                href="{{ url_for('profile_page') }}">
               <span>👤</span><span>User Profile</span>

@@ -166,11 +166,19 @@
     {% if latest_assessment and latest_chart_data %}
     <div class="card hero-card mb-4" id="latest-assessment-progress-card">
       <div class="card-header fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
           <span>📊 Your Latest Skill Assessment Progress</span>
-          <span class="small text-muted fw-normal ms-2">
+          <span class="small text-muted fw-normal">
             Overall: <strong class="text-white">{{ latest_chart_data.average_score }}%</strong> &middot; Avg Level {{ latest_assessment.average_rating }}/5
           </span>
+          <span class="badge text-bg-dark border border-secondary">
+            {{ latest_chart_data.history.attempt_count }} Attempt{{ 's' if latest_chart_data.history.attempt_count != 1 }}
+          </span>
+          {% if latest_chart_data.history.attempt_count >= 2 %}
+          <span class="badge text-bg-{{ 'success' if latest_chart_data.history.score_delta >= 0 else 'warning' }}">
+            {{ '+' if latest_chart_data.history.score_delta > 0 }}{{ latest_chart_data.history.score_delta }}% overall
+          </span>
+          {% endif %}
         </div>
         <a href="{{ url_for('assessment_page', student=latest_assessment.student.id) }}" class="btn btn-sm btn-outline-primary">
           View Full Result Report &rarr;
@@ -179,7 +187,7 @@
       <div class="card-body p-4">
         <div class="row g-4 align-items-center">
           <div class="col-lg-7">
-            <div style="position: relative; height: 220px; width: 100%;">
+            <div style="position: relative; height: 230px; width: 100%;">
               <canvas id="latestAssessmentProgressChart" aria-label="Latest Skill Assessment Progress Bar Graph"></canvas>
             </div>
           </div>
@@ -191,12 +199,15 @@
                   <span class="fw-semibold">{{ r.label }}</span>
                   <span class="text-muted">
                     <strong class="text-white">{{ r.progress_percent | int if r.progress_percent == r.progress_percent | int else r.progress_percent }}%</strong>
-                    &middot; Lvl {{ r.rating }}/5
+                    &middot; Lvl {{ r.rating }}/5 &middot; Gap {{ r.gap }}
                   </span>
                 </div>
                 <div class="progress" style="height: 10px;" role="progressbar"
                      aria-label="{{ r.label }} progress" aria-valuenow="{{ r.progress_percent }}" aria-valuemin="0" aria-valuemax="100">
                   <div class="progress-bar" style="width: {{ r.progress_percent }}%; background: {{ r.color }};"></div>
+                  {% if r.progress_percent < 100 %}
+                  <div class="progress-bar" style="width: {{ 100 - r.progress_percent }}%; background: rgba(239, 68, 68, 0.22);" title="Gap to Target 100%"></div>
+                  {% endif %}
                 </div>
               </div>
               {% endfor %}
@@ -867,34 +878,55 @@
   </p>
 </div>
 
-{# Visual Progress Bar Graph according to Skill Assessment Test Result #}
+{# Visual Progress Bar, Target/Gap Comparison & Attempt History Graph #}
 {% if chart_data %}
 <div class="card hero-card mb-4" id="skill-assessment-progress-graph">
   <div class="card-header fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div>
       <span>📈 Skill Assessment Progress Graph</span>
-      <div class="small fw-normal text-muted">Category performance progress bars computed from your test results (0–100%)</div>
+      <div class="small fw-normal text-muted">
+        Compare achieved skill levels against Target (Level {{ chart_data.target_level }}/5) &amp; track score history across attempts
+      </div>
     </div>
-    <span class="badge text-bg-{{ chart_data.overall_badge }} px-3 py-2">
-      Overall Score: {{ chart_data.average_score }}% &middot; {{ result.average_rating }} / 5
-    </span>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% if chart_data.history.attempt_count >= 2 %}
+      <span class="badge text-bg-{{ 'success' if chart_data.history.score_delta >= 0 else 'warning' }} px-3 py-2">
+        {{ '▲' if chart_data.history.score_delta >= 0 else '▼' }}
+        {{ '+' if chart_data.history.score_delta > 0 }}{{ chart_data.history.score_delta }}% since Attempt 1
+      </span>
+      {% endif %}
+      <span class="badge text-bg-{{ chart_data.overall_badge }} px-3 py-2">
+        Overall Score: {{ chart_data.average_score }}% &middot; {{ result.average_rating }} / 5
+      </span>
+    </div>
   </div>
   <div class="card-body p-4">
-    <div class="row g-4 align-items-center">
-      {# Left: Chart.js Horizontal Progress Bar Graph #}
+    <div class="row g-4 align-items-stretch mb-4">
+      {# Left: Interactive Skill Level vs. Target / Skill Gap Chart #}
       <div class="col-lg-7">
-        <div class="stat-box h-100">
-          <div class="d-flex justify-content-between align-items-center mb-2">
-            <span class="small fw-semibold text-secondary">Test Score Progress Bar Graph (%)</span>
-            <span class="small text-muted">Target: 100%</span>
+        <div class="stat-box h-100 d-flex flex-column">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <span class="small fw-semibold text-secondary" id="assessment-chart-subtitle">
+                Achieved Score vs. Remaining Skill Gap (Target: 100%)
+              </span>
+            </div>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Skill graph comparison mode">
+              <button type="button" class="btn btn-primary active" data-assessment-chart-mode="progress-gap">
+                Score vs. Gap (%)
+              </button>
+              <button type="button" class="btn btn-outline-primary" data-assessment-chart-mode="level-target">
+                Level vs. Target (1–5)
+              </button>
+            </div>
           </div>
-          <div style="position: relative; height: 260px; width: 100%;">
-            <canvas id="assessmentProgressChart" aria-label="Skill Assessment Progress Bar Graph"></canvas>
+          <div style="position: relative; height: 270px; width: 100%;" class="my-auto">
+            <canvas id="assessmentProgressChart" aria-label="Skill Assessment Progress Bar and Target Gap Graph"></canvas>
           </div>
         </div>
       </div>
 
-      {# Right: Overall & Category Progress Bars Breakdown #}
+      {# Right: Overall & Category Progress vs. Target Gap Bars #}
       <div class="col-lg-5" id="assessment-progress-bars">
         <div class="stat-box mb-3">
           <div class="d-flex justify-content-between align-items-center mb-1">
@@ -906,8 +938,13 @@
                aria-valuenow="{{ chart_data.average_score }}" aria-valuemin="0" aria-valuemax="100">
             <div class="progress-bar"
                  style="width: {{ chart_data.average_score }}%; background: {{ chart_data.overall_color }};"></div>
+            {% if chart_data.average_score < 100 %}
+            <div class="progress-bar"
+                 style="width: {{ (100 - chart_data.average_score) | round(1) }}%; background: rgba(239, 68, 68, 0.22);"
+                 title="Remaining gap to 100%"></div>
+            {% endif %}
           </div>
-          <small class="text-muted">Average level {{ result.average_rating }} / 5 across {{ result.results | length }} categories</small>
+          <small class="text-muted">Average level {{ result.average_rating }} / {{ chart_data.target_level }} across {{ result.results | length }} categories</small>
         </div>
 
         <div class="d-flex flex-column gap-3">
@@ -927,17 +964,47 @@
                  aria-valuenow="{{ r.progress_percent }}" aria-valuemin="0" aria-valuemax="100">
               <div class="progress-bar"
                    style="width: {{ r.progress_percent }}%; background: {{ r.color }};"></div>
+              {% if r.progress_percent < 100 %}
+              <div class="progress-bar"
+                   style="width: {{ (100 - r.progress_percent) | round(1) }}%; background: rgba(239, 68, 68, 0.22);"
+                   title="Skill gap to Target Level {{ chart_data.target_level }}"></div>
+              {% endif %}
             </div>
             <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
               <span>
                 {% if r.correct_count is not none %}{{ r.correct_count }} / {{ r.total_questions }} correct &middot; {% endif %}
-                Level {{ r.rating }} / 5
+                Level {{ r.rating }} / {{ chart_data.target_level }}
               </span>
               <span>Gap: <strong class="text-white">{{ r.gap }}</strong> ({{ r.priority }})</span>
             </div>
           </div>
           {% endfor %}
         </div>
+      </div>
+    </div>
+
+    {# Bottom Row: Score History Across Multiple Assessment Attempts #}
+    <div class="stat-box" id="assessment-history-section">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h3 class="h6 fw-bold mb-0">🕒 Score History Across Test Attempts</h3>
+          <small class="text-muted">
+            {% if chart_data.history.attempt_count >= 2 %}
+              Tracking {{ chart_data.history.attempt_count }} recorded attempts &middot; Latest overall change:
+              <strong class="{{ 'text-success' if chart_data.history.prev_delta >= 0 else 'text-warning' }}">
+                {{ '+' if chart_data.history.prev_delta > 0 }}{{ chart_data.history.prev_delta }}%
+              </strong> vs. previous attempt
+            {% else %}
+              Attempt 1 recorded &middot; Retake the assessment to see your score progression across multiple attempts
+            {% endif %}
+          </small>
+        </div>
+        <span class="badge text-bg-dark border border-secondary">
+          {{ chart_data.history.attempt_count }} Attempt{{ 's' if chart_data.history.attempt_count != 1 }}
+        </span>
+      </div>
+      <div style="position: relative; height: 230px; width: 100%;">
+        <canvas id="assessmentHistoryChart" aria-label="Skill Assessment Score History Graph"></canvas>
       </div>
     </div>
   </div>
@@ -1246,104 +1313,123 @@
 (function () {
   if (!window.Chart) return;
 
-  function renderProgressBarGraph(canvasId, config) {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas || !config || !config.labels || !config.labels.length) return;
-
-    const labels = config.labels;
-    const scores = config.scores;
-    const colors = config.colors;
-    const rightLabels = config.rightLabels || scores.map((s) => s + "%");
-    const tooltipExtras = config.tooltipExtras || [];
-
-    const progressTrackPlugin = {
-      id: "progressTrackPlugin_" + canvasId,
-      beforeDatasetsDraw(chart) {
-        const { ctx, chartArea, scales } = chart;
-        if (!chartArea || !scales.x || !scales.y) return;
-        const meta = chart.getDatasetMeta(0);
-        const leftX = scales.x.getPixelForValue(0);
-        const rightX = scales.x.getPixelForValue(100);
-        const trackWidth = Math.max(0, rightX - leftX);
-
-        ctx.save();
-        meta.data.forEach((bar) => {
-          const barHeight = bar.height || 20;
-          const topY = bar.y - barHeight / 2;
-          const radius = Math.min(8, barHeight / 2);
-
-          ctx.beginPath();
-          if (ctx.roundRect) {
-            ctx.roundRect(leftX, topY, trackWidth, barHeight, radius);
-          } else {
-            ctx.rect(leftX, topY, trackWidth, barHeight);
-          }
-          ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
-          ctx.fill();
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = "rgba(212, 175, 55, 0.2)";
-          ctx.stroke();
-        });
-        ctx.restore();
-      },
+  function makeTopLabelPlugin(idSuffix, topLabels, isStackedToMax) {
+    return {
+      id: "topLabelPlugin_" + idSuffix,
       afterDatasetsDraw(chart) {
         const { ctx, scales } = chart;
         if (!scales.x || !scales.y) return;
         const meta = chart.getDatasetMeta(0);
-        const rightX = scales.x.getPixelForValue(100);
+        const topMeta = isStackedToMax && chart.data.datasets.length > 1
+          ? chart.getDatasetMeta(chart.data.datasets.length - 1)
+          : meta;
 
         ctx.save();
-        ctx.font = "700 12px 'Plus Jakarta Sans', sans-serif";
-        ctx.textBaseline = "middle";
-        ctx.textAlign = "right";
+        ctx.font = "700 11px 'Plus Jakarta Sans', sans-serif";
+        ctx.textBaseline = "bottom";
+        ctx.textAlign = "center";
 
         meta.data.forEach((bar, idx) => {
-          const text = rightLabels[idx] || "";
+          const text = topLabels[idx] || "";
           if (!text) return;
+          const anchorBar = topMeta.data[idx] || bar;
+          const labelY = Math.max(14, anchorBar.y - 6);
           const textWidth = ctx.measureText(text).width;
-          const pillW = textWidth + 14;
-          const pillH = 20;
-          const pillX = rightX - pillW - 6;
-          const pillY = bar.y - pillH / 2;
+          const pillW = textWidth + 10;
+          const pillH = 18;
 
-          ctx.fillStyle = "rgba(16, 10, 13, 0.78)";
+          ctx.fillStyle = "rgba(16, 10, 13, 0.84)";
           ctx.beginPath();
           if (ctx.roundRect) {
-            ctx.roundRect(pillX, pillY, pillW, pillH, 6);
+            ctx.roundRect(bar.x - pillW / 2, labelY - pillH + 2, pillW, pillH, 5);
           } else {
-            ctx.rect(pillX, pillY, pillW, pillH);
+            ctx.rect(bar.x - pillW / 2, labelY - pillH + 2, pillW, pillH);
           }
           ctx.fill();
 
           ctx.fillStyle = "#f7efe0";
-          ctx.fillText(text, rightX - 13, bar.y);
+          ctx.fillText(text, bar.x, labelY);
         });
         ctx.restore();
       }
     };
+  }
 
-    new Chart(canvas, {
+  function renderProgressBarGraph(canvasId, config) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !config || !config.labels || !config.labels.length) return null;
+
+    const labels = config.labels;
+    const scores = config.scores;
+    const colors = config.colors;
+    const remainingGaps = config.remainingGaps || scores.map((s) => Math.max(0, Math.round((100 - s) * 10) / 10));
+    const topLabels = config.topLabels || config.rightLabels || scores.map((s) => s + "%");
+    const tooltipExtras = config.tooltipExtras || [];
+    const showGapStack = config.showGapStack !== false;
+
+    const datasets = [{
+      label: "Achieved Score (%)",
+      data: scores,
+      backgroundColor: colors,
+      borderColor: colors,
+      borderWidth: 1,
+      borderRadius: 8,
+      borderSkipped: false,
+      barPercentage: 0.56,
+      categoryPercentage: 0.72
+    }];
+
+    if (showGapStack) {
+      datasets.push({
+        label: "Remaining Gap to Target (%)",
+        data: remainingGaps,
+        backgroundColor: "rgba(239, 68, 68, 0.18)",
+        borderColor: "rgba(248, 113, 113, 0.45)",
+        borderWidth: 1,
+        borderRadius: 8,
+        borderSkipped: false,
+        barPercentage: 0.56,
+        categoryPercentage: 0.72
+      });
+    }
+
+    const targetGuidePlugin = {
+      id: "targetGuidePlugin_" + canvasId,
+      afterDatasetsDraw(chart) {
+        const { ctx, chartArea, scales } = chart;
+        if (!chartArea || !scales.y) return;
+        const readyY = scales.y.getPixelForValue(70);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(245, 196, 81, 0.52)";
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(chartArea.left, readyY);
+        ctx.lineTo(chartArea.right, readyY);
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+
+    return new Chart(canvas, {
       type: "bar",
-      data: {
-        labels: labels,
-        datasets: [{
-          label: "Test Score (%)",
-          data: scores,
-          backgroundColor: colors,
-          borderColor: colors,
-          borderWidth: 1,
-          borderRadius: 8,
-          borderSkipped: false,
-          barPercentage: 0.62,
-          categoryPercentage: 0.78
-        }]
-      },
+      data: { labels: labels, datasets: datasets },
       options: {
-        indexAxis: "y",
         responsive: true,
         maintainAspectRatio: false,
+        layout: { padding: { top: 24 } },
         plugins: {
-          legend: { display: false },
+          legend: {
+            display: showGapStack,
+            position: "bottom",
+            labels: {
+              color: "#e2d4bc",
+              boxWidth: 12,
+              boxHeight: 12,
+              padding: 12,
+              font: { size: 11, weight: "600" }
+            }
+          },
           tooltip: {
             backgroundColor: "#1b1015",
             borderColor: "rgba(212, 175, 55, 0.55)",
@@ -1353,14 +1439,18 @@
             padding: 10,
             callbacks: {
               label: function (ctx) {
-                const extra = tooltipExtras[ctx.dataIndex];
-                return extra ? " " + extra : " Score: " + ctx.parsed.x + "%";
+                if (ctx.datasetIndex === 0) {
+                  const extra = tooltipExtras[ctx.dataIndex];
+                  return extra ? " " + extra : " Achieved: " + ctx.parsed.y + "%";
+                }
+                return " Remaining Gap to Target (100%): " + ctx.parsed.y + "%";
               }
             }
           }
         },
         scales: {
-          x: {
+          y: {
+            stacked: showGapStack,
             min: 0,
             max: 100,
             ticks: {
@@ -1370,7 +1460,194 @@
             },
             grid: { color: "rgba(212, 175, 55, 0.1)" }
           },
+          x: {
+            stacked: showGapStack,
+            ticks: {
+              color: "#f7efe0",
+              font: { weight: "600", size: 11 }
+            },
+            grid: { display: false }
+          }
+        }
+      },
+      plugins: [targetGuidePlugin, makeTopLabelPlugin(canvasId, topLabels, showGapStack)]
+    });
+  }
+
+  function renderLevelTargetGraph(canvasId, data) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !data) return null;
+
+    return new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: data.labels,
+        datasets: [
+          {
+            label: "Measured Level (1–5)",
+            data: data.ratings,
+            backgroundColor: data.colors,
+            borderRadius: 6,
+            barPercentage: 0.78,
+            categoryPercentage: 0.75
+          },
+          {
+            label: "Skill Gap (5 - Level)",
+            data: data.gaps,
+            backgroundColor: "rgba(239, 68, 68, 0.35)",
+            borderColor: "#f87171",
+            borderWidth: 1,
+            borderRadius: 6,
+            barPercentage: 0.78,
+            categoryPercentage: 0.75
+          },
+          {
+            label: "Target Level (5)",
+            data: data.target_levels,
+            backgroundColor: "rgba(212, 175, 55, 0.28)",
+            borderColor: "#f5c451",
+            borderWidth: 1,
+            borderRadius: 6,
+            barPercentage: 0.78,
+            categoryPercentage: 0.75
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            display: true,
+            position: "bottom",
+            labels: {
+              color: "#e2d4bc",
+              boxWidth: 12,
+              boxHeight: 12,
+              padding: 12,
+              font: { size: 11, weight: "600" }
+            }
+          },
+          tooltip: {
+            backgroundColor: "#1b1015",
+            borderColor: "rgba(212, 175, 55, 0.55)",
+            borderWidth: 1,
+            titleColor: "#f7efe0",
+            bodyColor: "#e2d4bc",
+            padding: 10
+          }
+        },
+        scales: {
           y: {
+            min: 0,
+            max: data.target_level || 5,
+            ticks: {
+              stepSize: 1,
+              color: "#b8a58b",
+              callback: function (v) { return "Lvl " + v; }
+            },
+            grid: { color: "rgba(212, 175, 55, 0.1)" }
+          },
+          x: {
+            ticks: {
+              color: "#f7efe0",
+              font: { weight: "600", size: 11 }
+            },
+            grid: { display: false }
+          }
+        }
+      }
+    });
+  }
+
+  function renderHistoryGraph(canvasId, historyData) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !historyData || !historyData.attempt_labels || !historyData.attempt_labels.length) return null;
+
+    const seriesMeta = [
+      { key: "aptitude", label: "Aptitude", color: "#38bdf8" },
+      { key: "coding", label: "Coding", color: "#a855f7" },
+      { key: "technical", label: "Technical Knowledge", color: "#10b981" },
+      { key: "hr", label: "HR & Communication", color: "#f472b6" }
+    ];
+
+    const datasets = [
+      {
+        label: "Overall Score (%)",
+        data: historyData.overall_scores,
+        backgroundColor: "rgba(245, 196, 81, 0.85)",
+        borderColor: "#f5c451",
+        borderWidth: 1.5,
+        borderRadius: 6,
+        barPercentage: 0.82,
+        categoryPercentage: 0.72
+      },
+      ...seriesMeta.map((s) => ({
+        label: s.label,
+        data: historyData.category_series[s.key] || [],
+        backgroundColor: s.color,
+        borderColor: s.color,
+        borderWidth: 1,
+        borderRadius: 6,
+        barPercentage: 0.82,
+        categoryPercentage: 0.72
+      }))
+    ];
+
+    return new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: historyData.attempt_labels,
+        datasets: datasets
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            display: true,
+            position: "bottom",
+            labels: {
+              color: "#e2d4bc",
+              boxWidth: 12,
+              boxHeight: 12,
+              padding: 12,
+              font: { size: 11, weight: "600" }
+            }
+          },
+          tooltip: {
+            backgroundColor: "#1b1015",
+            borderColor: "rgba(212, 175, 55, 0.55)",
+            borderWidth: 1,
+            titleColor: "#f7efe0",
+            bodyColor: "#e2d4bc",
+            padding: 10,
+            callbacks: {
+              title: function (items) {
+                if (!items.length) return "";
+                const idx = items[0].dataIndex;
+                const dt = (historyData.assessed_dates || [])[idx] || "";
+                return items[0].label + (dt ? " (" + dt + ")" : "");
+              },
+              label: function (ctx) {
+                return " " + ctx.dataset.label + ": " + ctx.parsed.y + "%";
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            min: 0,
+            max: 100,
+            ticks: {
+              stepSize: 20,
+              color: "#b8a58b",
+              callback: function (v) { return v + "%"; }
+            },
+            grid: { color: "rgba(212, 175, 55, 0.1)" }
+          },
+          x: {
             ticks: {
               color: "#f7efe0",
               font: { weight: "600", size: 12 }
@@ -1378,27 +1655,51 @@
             grid: { display: false }
           }
         }
-      },
-      plugins: [progressTrackPlugin]
+      }
     });
   }
 
   {% if view == 'result' and chart_data %}
   const resultChart = {{ chart_data | tojson }};
-  renderProgressBarGraph("assessmentProgressChart", {
+  const progressBarConfig = {
     labels: resultChart.labels,
     scores: resultChart.scores,
+    remainingGaps: resultChart.remaining_gaps_pct,
     colors: resultChart.colors,
-    rightLabels: resultChart.scores.map((s, i) =>
-      s + "% · " + resultChart.ratings[i] + "/5 " + resultChart.rating_labels[i]
-    ),
+    topLabels: resultChart.scores.map((s, i) => s + "% · " + resultChart.ratings[i] + "/5"),
     tooltipExtras: resultChart.scores.map((s, i) => {
       const c = resultChart.correct_counts[i];
       const t = resultChart.total_questions[i];
       const countTxt = (c !== null && t) ? " (" + c + "/" + t + ")" : "";
-      return "Score: " + s + "%" + countTxt + " · Level " + resultChart.ratings[i] + "/5 · Gap: " + resultChart.gaps[i];
+      return "Achieved: " + s + "%" + countTxt + " · Level " + resultChart.ratings[i] + "/" + resultChart.target_level + " (" + resultChart.rating_labels[i] + ") · Gap: " + resultChart.gaps[i];
     })
+  };
+
+  let activeResultChart = renderProgressBarGraph("assessmentProgressChart", progressBarConfig);
+  const modeButtons = document.querySelectorAll("[data-assessment-chart-mode]");
+  const subtitleEl = document.getElementById("assessment-chart-subtitle");
+
+  modeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-assessment-chart-mode");
+      modeButtons.forEach((b) => {
+        const isSelected = b === btn;
+        b.classList.toggle("active", isSelected);
+        b.classList.toggle("btn-primary", isSelected);
+        b.classList.toggle("btn-outline-primary", !isSelected);
+      });
+      if (activeResultChart) activeResultChart.destroy();
+      if (mode === "level-target") {
+        if (subtitleEl) subtitleEl.textContent = "Measured Skill Level vs. Target Level (5/5) & Skill Gap";
+        activeResultChart = renderLevelTargetGraph("assessmentProgressChart", resultChart);
+      } else {
+        if (subtitleEl) subtitleEl.textContent = "Achieved Score vs. Remaining Skill Gap (Target: 100%)";
+        activeResultChart = renderProgressBarGraph("assessmentProgressChart", progressBarConfig);
+      }
+    });
   });
+
+  renderHistoryGraph("assessmentHistoryChart", resultChart.history);
   {% endif %}
 
   {% if view == 'form' and latest_chart_data %}
@@ -1406,12 +1707,11 @@
   renderProgressBarGraph("latestAssessmentProgressChart", {
     labels: latestChart.labels,
     scores: latestChart.scores,
+    remainingGaps: latestChart.remaining_gaps_pct,
     colors: latestChart.colors,
-    rightLabels: latestChart.scores.map((s, i) =>
-      s + "% · " + latestChart.ratings[i] + "/5"
-    ),
+    topLabels: latestChart.scores.map((s, i) => s + "% · " + latestChart.ratings[i] + "/5"),
     tooltipExtras: latestChart.scores.map((s, i) =>
-      "Score: " + s + "% · Level " + latestChart.ratings[i] + "/5 (" + latestChart.rating_labels[i] + ") · Gap: " + latestChart.gaps[i]
+      "Achieved: " + s + "% · Level " + latestChart.ratings[i] + "/5 (" + latestChart.rating_labels[i] + ") · Gap: " + latestChart.gaps[i]
     )
   });
   {% endif %}
@@ -1422,7 +1722,8 @@
     labels: gqChart.labels,
     scores: gqChart.scores,
     colors: gqChart.colors,
-    rightLabels: gqChart.statuses,
+    showGapStack: false,
+    topLabels: gqChart.statuses,
     tooltipExtras: gqChart.statuses.map((st, i) => gqChart.labels[i] + ": " + st + " (" + gqChart.scores[i] + "%)")
   });
   {% endif %}

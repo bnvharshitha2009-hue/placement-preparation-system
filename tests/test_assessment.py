@@ -528,11 +528,16 @@ class TestProgressBarGraph:
         })
         assert chart["labels"] == ["Aptitude", "Coding", "Technical Knowledge", "HR & Communication"]
         assert chart["scores"] == [0.0, 60.0, 80.0, 100.0]
+        assert chart["remaining_gaps_pct"] == [100.0, 40.0, 20.0, 0.0]
         assert chart["ratings"] == [1, 3, 4, 5]
+        assert chart["target_level"] == 5
+        assert chart["target_levels"] == [5, 5, 5, 5]
         assert chart["gaps"] == [4, 2, 1, 0]
         assert chart["colors"] == ["#ef4444", "#f59e0b", "#38bdf8", "#10b981"]
         assert chart["average_score"] == 60.0
         assert chart["overall_badge"] == "warning"
+        assert chart["history"]["attempt_count"] == 1
+        assert chart["history"]["overall_scores"] == [60.0]
 
     def test_build_assessment_chart_data_falls_back_when_score_missing(self):
         results = am.calculate_skill_gaps({"aptitude": 2, "coding": 3, "technical": 4, "hr": 5})
@@ -599,3 +604,32 @@ class TestProgressBarGraph:
         assert 'id="latestAssessmentProgressChart"' in hub_html
         assert '"scores": [100.0, 80.0, 40.0, 60.0]' in hub_html
         assert "View Full Result Report" in hub_html
+
+    def test_result_page_renders_vertical_bar_graphs_target_toggle_and_multi_attempt_history(self, client, db_path):
+        # Attempt 1: 0/5, 3/5, 4/5, 5/5 -> avg 60.0%
+        client.post("/assessment", data=valid_form())
+        # Attempt 2: 4/5, 4/5, 5/5, 5/5 -> avg 90.0% (+30.0%)
+        resp = client.post(
+            "/assessment",
+            data=valid_form({"aptitude": 4, "coding": 4, "technical": 5, "hr": 5}, set_id=2),
+            follow_redirects=True,
+        )
+        html = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+
+        # Target/gap toggle & vertical bar charts (no indexAxis: "y")
+        assert 'data-assessment-chart-mode="progress-gap"' in html
+        assert 'data-assessment-chart-mode="level-target"' in html
+        assert 'id="assessment-history-section"' in html
+        assert 'id="assessmentHistoryChart"' in html
+        assert 'indexAxis' not in html
+
+        # Multi-attempt history metrics and delta
+        history = am.get_assessment_history(1, db_path)
+        assert len(history) == 2
+        assert history[0]["average_score"] == 60.0
+        assert history[1]["average_score"] == 90.0
+        assert "2 Attempts" in html
+        assert "+30.0% since Attempt 1" in html
+        assert '"attempt_labels": ["Attempt 1", "Attempt 2"]' in html
+        assert '"overall_scores": [60.0, 90.0]' in html

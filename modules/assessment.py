@@ -352,10 +352,10 @@ def calculate_skill_gaps(ratings, scores=None, set_id=DEFAULT_SET_ID):
     return results
 
 
-def build_assessment_chart_data(result):
+def build_assessment_chart_data(result, history=None):
     """
-    Build Chart.js-ready progress bar graph data from a skill assessment result.
-    Returns None if `result` is None or empty.
+    Build Chart.js-ready progress bar, target/gap comparison, and attempt history
+    data from a skill assessment result. Returns None if `result` is None or empty.
     """
     if not result or not result.get("results"):
         return None
@@ -371,10 +371,29 @@ def build_assessment_chart_data(result):
     overall_rating = score_to_rating(avg_score)
     _, overall_badge = priority_for_gap(calculate_gap(overall_rating))
 
+    attempts = history or [
+        {
+            "attempt_number": 1,
+            "label": "Attempt 1",
+            "assessed_at": result.get("assessed_at", ""),
+            "short_date": (result.get("assessed_at") or "")[:16],
+            "average_score": round(float(avg_score), 1),
+            "average_rating": avg_rating,
+            "category_scores": {item["key"]: float(item["progress_percent"]) for item in items},
+        }
+    ]
+    overall_history = [h["average_score"] for h in attempts]
+    attempt_count = len(attempts)
+    score_delta = round(overall_history[-1] - overall_history[0], 1) if attempt_count >= 2 else 0.0
+    prev_delta = round(overall_history[-1] - overall_history[-2], 1) if attempt_count >= 2 else 0.0
+
     return {
         "labels": [item["label"] for item in items],
         "scores": scores,
+        "remaining_gaps_pct": [round(max(0.0, 100.0 - s), 1) for s in scores],
         "ratings": [item["rating"] for item in items],
+        "target_level": TARGET_LEVEL,
+        "target_levels": [TARGET_LEVEL for _ in items],
         "rating_labels": [item["rating_label"] for item in items],
         "gaps": [item["gap"] for item in items],
         "priorities": [item["priority"] for item in items],
@@ -386,6 +405,19 @@ def build_assessment_chart_data(result):
         "average_rating": avg_rating,
         "overall_badge": overall_badge,
         "overall_color": BADGE_COLORS.get(overall_badge, "#d4af37"),
+        "history": {
+            "attempt_labels": [h["label"] for h in attempts],
+            "assessed_dates": [h["short_date"] for h in attempts],
+            "overall_scores": overall_history,
+            "overall_ratings": [h["average_rating"] for h in attempts],
+            "category_series": {
+                cat["key"]: [h["category_scores"][cat["key"]] for h in attempts]
+                for cat in CATEGORIES
+            },
+            "attempt_count": attempt_count,
+            "score_delta": score_delta,
+            "prev_delta": prev_delta,
+        },
     }
 
 
@@ -581,13 +613,65 @@ def get_latest_assessment(student_id, db_path=None):
     }
 
 
+def get_assessment_history(student_id, db_path=None):
+    """
+    Return chronological assessment attempts for `student_id` from
+    `skill_assessments` so multi-attempt score trends can be plotted.
+    """
+    rows = fetch_all(
+        """SELECT category, self_rating, score_percent, assessed_at
+           FROM skill_assessments
+           WHERE student_id = ? AND topic = ?
+           ORDER BY assessed_at ASC, id ASC""",
+        (student_id, OVERALL_TOPIC),
+        db_path,
+    )
+    if not rows:
+        return []
+
+    grouped = {}
+    for r in rows:
+        cat_info = CATEGORY_BY_LABEL.get(r["category"])
+        if not cat_info or r["self_rating"] is None:
+            continue
+        bucket = grouped.setdefault(r["assessed_at"], {})
+        rating = r["self_rating"]
+        score_pct = (
+            round(float(r["score_percent"]), 1)
+            if r["score_percent"] is not None
+            else round((rating / MAX_RATING) * 100.0, 1)
+        )
+        bucket[cat_info["key"]] = {
+            "rating": rating,
+            "score_percent": score_pct,
+        }
+
+    history = []
+    for assessed_at, cat_map in grouped.items():
+        if len(cat_map) != len(CATEGORIES):
+            continue
+        attempt_num = len(history) + 1
+        cat_scores = {cat["key"]: cat_map[cat["key"]]["score_percent"] for cat in CATEGORIES}
+        cat_ratings = [cat_map[cat["key"]]["rating"] for cat in CATEGORIES]
+        history.append({
+            "attempt_number": attempt_num,
+            "label": f"Attempt {attempt_num}",
+            "assessed_at": assessed_at,
+            "short_date": assessed_at[:16],
+            "average_score": round(sum(cat_scores.values()) / len(CATEGORIES), 1),
+            "average_rating": round(sum(cat_ratings) / len(CATEGORIES), 1),
+            "category_scores": cat_scores,
+        })
+    return history
+
+
 # ---------------------------------------------------------------------------
 # Step 4: the web page (called from the /assessment route in app.py)
 # ---------------------------------------------------------------------------
 def _render_form(form=None, errors=None, general_error=None, status=200, question_set=None,
                  active_tab="general", active_general_slug=None, active_company_slug=None,
                  active_company_test_id=None, company_test_result=None, general_quiz_result=None,
-                 latest_assessment=None):
+                 latest_assessment=None, latest_history=None):
     set_id = question_set if question_set in QUESTION_SETS else DEFAULT_SET_ID
     active_questions, questions_by_category = get_questions_for_set(set_id)
 
@@ -602,7 +686,7 @@ def _render_form(form=None, errors=None, general_error=None, status=200, questio
 
     # Determine student to link with if logged in
     gemini_status = qg.get_gemini_status()
-    latest_chart_data = build_assessment_chart_data(latest_assessment)
+    latest_chart_data = build_assessment_chart_data(latest_assessment, history=latest_history)
 
     return render_template(
         "assessment.html",
@@ -829,6 +913,7 @@ def handle_assessment_request(db_path):
     if student_id is not None:
         try:
             result = get_latest_assessment(student_id, db_path)
+            history = get_assessment_history(student_id, db_path) if result is not None else []
         except sqlite3.Error:
             current_app.logger.exception("Could not load the skill assessment")
             return _render_form(status=500, general_error="Sorry, the result could not be loaded.")
@@ -855,7 +940,7 @@ def handle_assessment_request(db_path):
             "assessment.html",
             view="result",
             result=result,
-            chart_data=build_assessment_chart_data(result),
+            chart_data=build_assessment_chart_data(result, history=history),
             review=review,
             question_set=question_set,
         ), 200
@@ -870,6 +955,7 @@ def handle_assessment_request(db_path):
     logged_user = auth_module.get_logged_in_user(db_path)
     prefill = None
     latest_assessment = None
+    latest_history = None
     if logged_user:
         prefill = {
             "name": logged_user.get("full_name", ""),
@@ -878,8 +964,11 @@ def handle_assessment_request(db_path):
         if logged_user.get("student_id"):
             try:
                 latest_assessment = get_latest_assessment(logged_user["student_id"], db_path)
+                if latest_assessment is not None:
+                    latest_history = get_assessment_history(logged_user["student_id"], db_path)
             except sqlite3.Error:
                 latest_assessment = None
+                latest_history = None
     return _render_form(
         form=prefill,
         question_set=active_set,
@@ -888,4 +977,5 @@ def handle_assessment_request(db_path):
         active_company_slug=company_slug,
         active_company_test_id=company_test_id,
         latest_assessment=latest_assessment,
+        latest_history=latest_history,
     )

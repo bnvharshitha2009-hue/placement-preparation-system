@@ -195,3 +195,17 @@ def handle_session_request(session_id, db_path):
         active_session=session_data,
         report=None,
     )
+
+
+def handle_finish_request(session_id, db_path):
+    """POST: mark an interview session completed (report added in Part 4)."""
+    with db_session(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE ai_interview_sessions
+            SET status = 'completed', ended_at = datetime('now', 'localtime')
+            WHERE id = ?
+            """,
+            (session_id,),
+        )
+    return redirect(url_for("ai_assistant_session_page", session_id=session_id))

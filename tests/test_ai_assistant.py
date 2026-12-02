@@ -253,3 +253,64 @@ class TestPart4DiagnosticReport:
         assert 0 <= report["overall_score"] <= 100
         assert len(report["moments"]) == 2
         assert len(report["fixes"]) >= 1
+
+
+class TestPart5IntegrationAndE2E:
+    def test_recommended_topics_from_skill_assessments(self, db_path):
+        from modules import assessment as am
+
+        saved = am.save_assessment(
+            {"name": "Harjun", "email": "harjun@example.com", "branch": "CSE", "year": 4},
+            {"aptitude": 4, "coding": 2, "technical": 1, "hr": 5},
+            db_path,
+        )
+        sid = saved["student_id"]
+        recs = aia.get_recommended_focus_topics(sid, db_path)
+        assert len(recs) >= 1
+        assert all(r["skill_gap"] > 0 for r in recs)
+
+    def test_full_e2e_interview_flow_logs_practice_result(self, client, db_path, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        from modules import assessment as am
+
+        saved = am.save_assessment(
+            {"name": "Harjun", "email": "harjun.e2e@example.com", "branch": "CSE", "year": 4},
+            {"aptitude": 3, "coding": 2, "technical": 2, "hr": 4},
+            db_path,
+        )
+        student_id = saved["student_id"]
+
+        session_id = aia.create_interview_session(
+            db_path,
+            role_title="Python Developer: Freshers",
+            focus_topic="DBMS",
+            duration_minutes=20,
+            student_id=student_id,
+        )
+
+        # Submit two conversational turns
+        r1 = client.post(
+            f"/ai-assistant/session/{session_id}/turn",
+            json={"answer": "I built a canteen app and fixed prices going out of sync.", "elapsed_seconds": 45},
+        )
+        assert r1.status_code == 200
+
+        r2 = client.post(
+            f"/ai-assistant/session/{session_id}/turn",
+            json={"answer": "Normalizing order_items separated historical prices from live menu prices.", "elapsed_seconds": 90},
+        )
+        assert r2.status_code == 200
+
+        # Finish interview -> creates report & logs practice_results
+        fin = client.post(f"/ai-assistant/session/{session_id}/finish", follow_redirects=True)
+        assert fin.status_code == 200
+        assert "Diagnostic Report" in fin.get_data(as_text=True)
+
+        row = database.fetch_one(
+            "SELECT * FROM practice_results WHERE student_id = ? AND category = 'AI Interview'",
+            (student_id,),
+            db_path=db_path,
+        )
+        assert row is not None
+        assert row["topic"] == "DBMS"
+        assert row["max_score"] == 100

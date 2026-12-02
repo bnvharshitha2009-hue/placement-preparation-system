@@ -164,6 +164,24 @@ def list_interview_sessions(student_id=None, db_path=None, limit=10):
     return [dict(r) for r in rows]
 
 
+def get_recommended_focus_topics(student_id, db_path, limit=3):
+    """Return top weak topics from skill_assessments to suggest for interview practice."""
+    if not student_id:
+        return []
+    rows = fetch_all(
+        """
+        SELECT topic, category, skill_gap
+        FROM skill_assessments
+        WHERE student_id = ? AND skill_gap > 0
+        ORDER BY skill_gap DESC, id DESC
+        LIMIT ?
+        """,
+        (student_id, limit),
+        db_path=db_path,
+    )
+    return [dict(r) for r in rows]
+
+
 def handle_ai_assistant_request(db_path):
     """GET: show AI Assistant landing & setup. POST: start a new session."""
     student_id = _resolve_active_student_id(db_path)
@@ -182,6 +200,7 @@ def handle_ai_assistant_request(db_path):
         return redirect(url_for("ai_assistant_session_page", session_id=session_id))
 
     sessions = list_interview_sessions(student_id=student_id, db_path=db_path)
+    recommended_topics = get_recommended_focus_topics(student_id, db_path)
     return render_template(
         "ai_assistant.html",
         role_presets=ROLE_PRESETS,
@@ -189,6 +208,7 @@ def handle_ai_assistant_request(db_path):
         duration_options=DURATION_OPTIONS,
         nova_greeting=NOVA_GREETING,
         sessions=sessions,
+        recommended_topics=recommended_topics,
         active_session=None,
         report=None,
     )
@@ -340,7 +360,12 @@ def generate_interview_report(session_data, db_path):
 
 
 def handle_finish_request(session_id, db_path):
-    """POST: mark an interview session completed and generate its diagnostic report."""
+    """POST: mark an interview session completed, generate report, and log practice."""
+    already_completed = fetch_one(
+        "SELECT status FROM ai_interview_sessions WHERE id = ?",
+        (session_id,),
+        db_path=db_path,
+    )
     with db_session(db_path) as conn:
         conn.execute(
             """
@@ -352,7 +377,26 @@ def handle_finish_request(session_id, db_path):
         )
     session_data = get_interview_session(session_id, db_path)
     if session_data:
-        generate_interview_report(session_data, db_path)
+        report = generate_interview_report(session_data, db_path)
+        if (
+            session_data.get("student_id")
+            and already_completed
+            and already_completed["status"] != "completed"
+        ):
+            with db_session(db_path) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO practice_results
+                        (student_id, category, topic, score, max_score, duration_minutes)
+                    VALUES (?, 'AI Interview', ?, ?, 100, ?)
+                    """,
+                    (
+                        session_data["student_id"],
+                        session_data["focus_topic"],
+                        report["overall_score"],
+                        session_data["duration_minutes"],
+                    ),
+                )
     return redirect(url_for("ai_assistant_session_page", session_id=session_id))
 
 

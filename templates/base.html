@@ -49,43 +49,43 @@
           <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint == 'index' }}"
                href="{{ url_for('index') }}">
-              <span>🏠</span><span>Home</span>
+              <span>Home</span>
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint == 'assessment_page' }}"
                href="{{ url_for('assessment_page') }}">
-              <span>🧠</span><span>Skill Assessment</span>
+              <span>Skill Assessment</span>
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint == 'planner_page' }}"
                href="{{ url_for('planner_page') }}">
-              <span>🗓️</span><span>Preparation Planner</span>
+              <span>Preparation Planner</span>
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint == 'practice_page' }}"
                href="{{ url_for('practice_page') }}">
-              <span>📝</span><span>Practice &amp; Test Schedule</span>
+              <span>Practice &amp; Test Schedule</span>
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint == 'progress_page' }}"
                href="{{ url_for('progress_page') }}">
-              <span>📈</span><span>Progress Dashboard</span>
+              <span>Progress Dashboard</span>
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint and request.endpoint.startswith('ai_assistant') }}"
                href="{{ url_for('ai_assistant_page') }}">
-              <span>🤖</span><span>Ai assistant</span>
+              <span>Ai assistant</span>
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {{ 'active' if request.endpoint == 'profile_page' }}"
                href="{{ url_for('profile_page') }}">
-              <span>👤</span><span>User Profile</span>
+              <span>User Profile</span>
             </a>
           </li>
         </ul>

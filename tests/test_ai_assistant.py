@@ -1,0 +1,85 @@
+"""
+tests/test_ai_assistant.py
+==========================
+Automated tests for the Ai assistant ("Nova — Your AI Interviewer") module.
+"""
+
+import os
+import sys
+
+import pytest
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+import database
+from app import create_app
+from modules import ai_assistant as aia
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    path = str(tmp_path / "test_ai_assistant.db")
+    database.init_db(path)
+    return path
+
+
+@pytest.fixture
+def client(db_path):
+    app = create_app({"TESTING": True, "DATABASE": db_path})
+    return app.test_client()
+
+
+class TestPart1SetupAndNavigation:
+    def test_tables_created(self, db_path):
+        with database.db_session(db_path) as conn:
+            rows = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        names = {r["name"] for r in rows}
+        assert "ai_interview_sessions" in names
+        assert "ai_interview_turns" in names
+        assert "ai_interview_reports" in names
+
+    def test_ai_assistant_tab_in_sidebar(self, client):
+        home = client.get("/").get_data(as_text=True)
+        assert "Ai assistant" in home
+        assert "/ai-assistant" in home
+
+    def test_landing_page_renders_nova_hero_and_setup(self, client):
+        resp = client.get("/ai-assistant")
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert "An interviewer that listens to the answer." in html
+        assert "Nova" in html
+        assert "A real conversation" in html
+        assert "Follow-ups from your own words" in html
+        assert "A report that says what to fix" in html
+        assert "Python Developer: Freshers" in html
+
+    def test_create_interview_session_and_redirect(self, client, db_path):
+        resp = client.post(
+            "/ai-assistant",
+            data={
+                "role_title": "Python Developer: Freshers",
+                "focus_topic": "DBMS",
+                "duration_minutes": "20",
+            },
+            follow_redirects=True,
+        )
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert "Python Developer: Freshers" in html
+        assert "DBMS: Going deeper, 1 of 2" in html
+
+        sessions = aia.list_interview_sessions(db_path=db_path)
+        assert len(sessions) == 1
+        assert sessions[0]["role_title"] == "Python Developer: Freshers"
+        assert sessions[0]["focus_topic"] == "DBMS"
+        assert sessions[0]["duration_minutes"] == 20
+
+    def test_missing_session_redirects_safely(self, client):
+        resp = client.get("/ai-assistant/session/9999", follow_redirects=True)
+        assert resp.status_code == 200
+        assert "Interview session not found." in resp.get_data(as_text=True)

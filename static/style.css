@@ -1323,36 +1323,38 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
 
 /* ==========================================================================
-   AI Assistant — Nova Live Interviewer Stage
+   AI Assistant — Draco Live Interviewer Stage (Hogwarts Placement Hub Theme)
    ========================================================================== */
 .ai-hero-card {
-  background: radial-gradient(circle at top left, rgba(79, 70, 229, 0.22), rgba(17, 24, 39, 0.92) 65%);
-  border: 1px solid rgba(129, 140, 248, 0.28);
+  background: radial-gradient(circle at top left, rgba(127, 29, 29, 0.34), var(--bg-card-solid) 68%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
 }
 
 .nova-intro-bubble {
-  background: rgba(30, 41, 59, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(16, 10, 13, 0.72);
+  border: 1px solid var(--border-subtle);
 }
 
 .nova-avatar-orb {
   width: 54px;
   height: 54px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #a5b4fc, #6366f1 65%, #3730a3);
+  background: var(--gradient-brand);
+  border: 1px solid var(--border-glow);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 1.5rem;
-  box-shadow: 0 0 24px rgba(99, 102, 241, 0.45);
+  box-shadow: 0 0 22px rgba(212, 175, 55, 0.38);
 }
 
 .ai-feature-icon {
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  background: rgba(99, 102, 241, 0.2);
-  border: 1px solid rgba(129, 140, 248, 0.35);
+  background: rgba(127, 29, 29, 0.32);
+  border: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1361,30 +1363,31 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 
 .ai-setup-card,
 .ai-history-card {
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle) !important;
+  backdrop-filter: blur(12px);
 }
 
 .ai-video-stage {
-  background: #131620;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border-subtle);
   border-radius: 18px;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
 .ai-stage-topbar {
-  background: rgba(15, 18, 28, 0.95);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(16, 10, 13, 0.92);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .ai-rec-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(239, 68, 68, 0.16);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(127, 29, 29, 0.35);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.45);
   border-radius: 999px;
   padding: 0.25rem 0.7rem;
   font-size: 0.78rem;
@@ -1400,17 +1403,17 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 
 .ai-question-banner {
-  background: rgba(26, 31, 46, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(16, 10, 13, 0.85);
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
 }
 
 .ai-phrase-highlight {
-  background: rgba(99, 102, 241, 0.32);
-  color: #e0e7ff;
+  background: rgba(212, 175, 55, 0.22);
+  color: var(--accent-bright);
   padding: 0.1rem 0.38rem;
   border-radius: 5px;
-  border-bottom: 2px solid #818cf8;
+  border-bottom: 2px solid var(--accent-primary);
 }
 
 .ai-stage-center {
@@ -1420,14 +1423,14 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, rgba(99, 102, 241, 0.12) 0%, rgba(19, 22, 32, 0) 68%);
+  background: radial-gradient(circle at center, rgba(180, 83, 9, 0.18) 0%, rgba(16, 10, 13, 0) 68%);
 }
 
 .nova-stage-ring {
   width: 132px;
   height: 132px;
   border-radius: 50%;
-  border: 2px solid rgba(129, 140, 248, 0.45);
+  border: 2px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1435,7 +1438,8 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 
 .nova-stage-ring.is-speaking {
-  box-shadow: 0 0 0 12px rgba(99, 102, 241, 0.14), 0 0 36px rgba(99, 102, 241, 0.45);
+  border-color: var(--border-glow);
+  box-shadow: 0 0 0 12px rgba(212, 175, 55, 0.12), 0 0 36px rgba(212, 175, 55, 0.38);
   animation: novaPulse 1.6s infinite ease-in-out;
 }
 
@@ -1443,7 +1447,8 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   width: 88px;
   height: 88px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #c7d2fe, #6366f1 62%, #312e81);
+  background: var(--gradient-brand);
+  border: 1px solid var(--border-glow);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1454,12 +1459,12 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   position: absolute;
   left: 16px;
   bottom: 14px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(16, 10, 13, 0.88);
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
   padding: 0.25rem 0.65rem;
   font-size: 0.78rem;
-  color: #e2e8f0;
+  color: var(--text-secondary);
 }
 
 .ai-user-pip {
@@ -1469,8 +1474,8 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   width: 148px;
   height: 92px;
   border-radius: 12px;
-  background: #1e2433;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -1487,16 +1492,16 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   position: absolute;
   left: 8px;
   bottom: 6px;
-  background: rgba(15, 23, 42, 0.78);
-  color: #f8fafc;
+  background: rgba(16, 10, 13, 0.82);
+  color: var(--text-primary);
   font-size: 0.72rem;
   padding: 0.1rem 0.45rem;
   border-radius: 6px;
 }
 
 .ai-transcript-bar {
-  background: rgba(20, 24, 36, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(16, 10, 13, 0.88);
+  border: 1px solid var(--border-subtle);
   border-radius: 12px;
 }
 
@@ -1504,9 +1509,9 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: #232838;
-  color: #e2e8f0;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1514,9 +1519,9 @@ input[type="time"]::-webkit-calendar-picker-indicator {
 }
 
 .ai-control-btn.is-active {
-  background: #6366f1;
-  border-color: #818cf8;
-  color: #ffffff;
+  background: var(--gradient-brand);
+  border-color: var(--border-glow);
+  color: var(--text-primary);
 }
 
 .ai-leave-btn {

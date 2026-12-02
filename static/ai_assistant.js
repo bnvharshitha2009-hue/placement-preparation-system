@@ -73,10 +73,10 @@
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = 1.0;
       if (novaRing) novaRing.classList.add("is-speaking");
-      if (novaStatusEl) novaStatusEl.textContent = "Nova is speaking";
+      if (novaStatusEl) novaStatusEl.textContent = "Draco is speaking";
       utter.onend = function () {
         if (novaRing) novaRing.classList.remove("is-speaking");
-        if (novaStatusEl) novaStatusEl.textContent = "Nova is listening...";
+        if (novaStatusEl) novaStatusEl.textContent = "Draco is listening...";
       };
       window.speechSynthesis.speak(utter);
     } catch (_err) {
@@ -149,7 +149,7 @@
         recognition.start();
         micActive = true;
         micBtn.classList.add("is-active");
-        if (novaStatusEl) novaStatusEl.textContent = "Nova is listening...";
+        if (novaStatusEl) novaStatusEl.textContent = "Draco is listening...";
       } else if (recognition) {
         recognition.stop();
         micActive = false;
@@ -165,7 +165,7 @@
     if (!answer) return;
 
     sendBtn.disabled = true;
-    if (novaStatusEl) novaStatusEl.textContent = "Nova is thinking...";
+    if (novaStatusEl) novaStatusEl.textContent = "Draco is thinking...";
 
     try {
       const resp = await fetch("/ai-assistant/session/" + sessionId + "/turn", {
@@ -190,7 +190,7 @@
           "beforeend",
           '<div class="mb-2"><strong class="text-info">You:</strong> ' +
             escapeHtml(answer) +
-            '</div><div class="mb-2"><strong class="text-warning">Nova:</strong> ' +
+            '</div><div class="mb-2"><strong class="text-warning">Draco:</strong> ' +
             escapeHtml(data.nova_reply || "") +
             "</div>"
         );

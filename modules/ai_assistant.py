@@ -499,11 +499,69 @@ def _get_genai_client(api_key):
     return client
 
 
+_GREETING_TOKENS = {
+    "hi", "hii", "hiii", "hello", "helo", "hey", "heyy", "yo", "hola", "namaste",
+    "draco", "there", "good", "morning", "afternoon", "evening", "greetings",
+    "how", "are", "you", "whats", "what's", "up", "sup", "doing", "nice", "to",
+    "meet", "pleasure", "im", "i'm", "fine", "great", "ok", "okay", "sir", "maam",
+}
+_GREETING_CORE_TOKENS = {
+    "hi", "hii", "hiii", "hello", "helo", "hey", "heyy", "yo", "hola", "namaste",
+    "morning", "afternoon", "evening", "greetings", "sup",
+}
+_GREETING_REPLY_PREFIX = "Hello! Good to meet you. Please answer the question I asked: "
+
+
+def _is_greeting_only(user_answer):
+    """Return True when the candidate only sent a greeting/small talk with no answer."""
+    normalized = re.sub(r"[^\w\s']", " ", (user_answer or "").lower()).strip()
+    if not normalized:
+        return False
+    tokens = normalized.split()
+    if not (1 <= len(tokens) <= 8):
+        return False
+    if not all(t in _GREETING_TOKENS for t in tokens):
+        return False
+    return any(t in _GREETING_CORE_TOKENS for t in tokens) or "how are you" in normalized
+
+
+def _last_draco_question(session_data):
+    """Return the most recent technical question Draco asked, without greeting prefixes."""
+    for turn in reversed(session_data.get("turns", [])):
+        if turn.get("speaker") != "nova":
+            continue
+        content = (turn.get("content") or "").strip()
+        if content.startswith(_GREETING_REPLY_PREFIX):
+            continue
+        content = re.sub(r"^Hi,\s*I'm\s*Draco\.\s*", "", content, flags=re.IGNORECASE).strip()
+        if content:
+            return content
+    return ""
+
+
+def _greeting_followup(session_data):
+    """Instant interactive reply to greetings that keeps the current question/step."""
+    last_q = _last_draco_question(session_data)
+    if last_q:
+        reply = f"{_GREETING_REPLY_PREFIX}{last_q}"
+    else:
+        reply = "Hello! Good to meet you. Please go ahead and answer the question I asked."
+    return {
+        "highlighted_phrase": "",
+        "nova_reply": reply,
+        "next_topic": session_data["current_topic"],
+        "depth_step": int(session_data.get("topic_step", 1)),
+    }
+
+
 def generate_draco_followup(session_data, user_answer, api_key=None):
     """
     Generate Draco's next follow-up question using Gemini (`google-genai`)
     when an API key is available, with fast timeout and deterministic fallback.
     """
+    if _is_greeting_only(user_answer):
+        return _greeting_followup(session_data)
+
     key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         return _fallback_followup(session_data, user_answer)
@@ -520,6 +578,9 @@ def generate_draco_followup(session_data, user_answer, api_key=None):
             f"(step {session_data['topic_step']}/{session_data['topic_max_steps']}).\n"
             + ("\n".join(history_lines) + "\n" if history_lines else "")
             + f"Candidate: {user_answer}\n"
+            "If the candidate only greets, asks to repeat, or does not answer the question, "
+            "respond briefly and politely insist they answer the current question without advancing "
+            "`next_topic` or `depth_step`.\n"
             "Return JSON: `highlighted_phrase` (exact 2-5 words from Candidate), "
             "`nova_reply` (1 concise probing follow-up referencing that phrase), "
             "`next_topic`, `depth_step`."

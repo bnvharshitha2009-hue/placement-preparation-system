@@ -213,6 +213,48 @@ class TestPart3FollowupEngine:
         assert "connection pooling" in result["nova_reply"]
         assert result["depth_step"] == 2
 
+    def test_greeting_only_says_hello_and_insists_without_advancing(self, client, db_path, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        sid = aia.create_interview_session(
+            db_path, role_title="Python Developer: Freshers", focus_topic="DBMS"
+        )
+        resp = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={"answer": "Hi, Draco.", "elapsed_seconds": 5},
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["nova_reply"].startswith("Hello!")
+        assert "DBMS" in data["nova_reply"]
+        assert data["current_topic"] == "DBMS"
+        assert data["topic_step"] == 1
+        assert data["topic_label"] == "DBMS: Going deeper, 1 of 2"
+
+        # Greeting a second time still reminds of the original question without nesting
+        resp2 = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={"answer": "Hey Draco, how are you?", "elapsed_seconds": 10},
+        )
+        assert resp2.status_code == 200
+        data2 = resp2.get_json()
+        assert data2["nova_reply"].count("Hello!") == 1
+        assert data2["current_topic"] == "DBMS"
+        assert data2["topic_step"] == 1
+
+    def test_greeting_with_real_answer_still_advances(self, client, db_path, monkeypatch):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        sid = aia.create_interview_session(
+            db_path, role_title="Python Developer: Freshers", focus_topic="DBMS"
+        )
+        resp = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={"answer": "Hi Draco, I built a Flask app with PostgreSQL indexing.", "elapsed_seconds": 25},
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["topic_step"] == 2
+        assert data["current_topic"] == "DBMS"
+
 
 class TestPart4DiagnosticReport:
     def test_finish_generates_and_renders_diagnostic_report(self, client, db_path, monkeypatch):

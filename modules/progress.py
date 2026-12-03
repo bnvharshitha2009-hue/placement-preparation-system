@@ -1,4 +1,4 @@
-"""
+u"""
 modules/progress.py
 ===================
 Member 3 - Progress Tracking, Dashboard, Analytics and Reports

@@ -20,7 +20,8 @@ Run the app:
 
 import os
 
-from flask import Flask, render_template, request
+from flask import Flask, jsonify, render_template, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from database import DEFAULT_DB_PATH, init_db
 from modules import ai_assistant as ai_assistant_module  # AI Assistant (Nova Interviewer)
@@ -120,11 +121,14 @@ def create_app(config=None):
         load_env_file()
 
     app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     # SECRET_KEY signs sessions and flash messages. For real use, set the
     # SECRET_KEY environment variable. Never commit real secrets to Git.
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-change-me")
     app.config["DATABASE"] = DEFAULT_DB_PATH
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     if config:
         app.config.update(config)
 
@@ -142,7 +146,7 @@ def register_routes(app):
     def check_24h_visit_streak():
         if request.method != "GET":
             return
-        if request.endpoint in ("static", "login_page", "verify_page", "resend_verification", "logout_page", None):
+        if request.endpoint in ("static", "health", "login_page", "verify_page", "resend_verification", "logout_page", None):
             return
         auth_module.sync_active_user_visit_streak(app.config["DATABASE"])
 
@@ -154,6 +158,10 @@ def register_routes(app):
             "current_user": auth_module.get_logged_in_user(app.config["DATABASE"]),
             "streak_effect": auth_module.consume_streak_effect(),
         }
+
+    @app.route("/health")
+    def health():
+        return jsonify({"status": "ok"}), 200
 
     @app.route("/")
     def index():

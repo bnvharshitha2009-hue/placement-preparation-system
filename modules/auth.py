@@ -37,7 +37,7 @@ from flask import (
     url_for,
 )
 
-from database import db_session, fetch_one
+from database import DB_ERRORS, db_session, fetch_one
 
 GMAIL_RE = re.compile(r"^[a-z0-9][a-z0-9._%+-]*@(?:gmail|googlemail)\.com$", re.ASCII)
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -474,7 +474,7 @@ def sync_active_user_visit_streak(db_path=None, now_dt=None):
         return None
     try:
         _, event = record_visit_streak_if_due(user_id, db_path=db_path, now_dt=now_dt)
-    except sqlite3.Error:
+    except DB_ERRORS:
         return None
     if event:
         session["pending_streak_effect"] = event
@@ -543,7 +543,7 @@ def get_logged_in_user(db_path=None):
         if user is None and gmail:
             user = get_user_by_gmail(gmail, db_path)
         return enrich_user_display(user)
-    except sqlite3.Error:
+    except DB_ERRORS:
         return None
 
 
@@ -840,7 +840,7 @@ def handle_login_request(db_path):
 
         try:
             outcome = create_or_update_login(data, db_path=db_path)
-        except sqlite3.Error:
+        except DB_ERRORS:
             current_app.logger.exception("Could not save login request")
             return _render_login(
                 form=request.form,
@@ -900,7 +900,7 @@ def handle_verify_request(db_path):
         otp_code = (request.form.get("otp") or "").strip()
         try:
             verified_user, streak_event, err = verify_by_otp_with_streak(gmail, otp_code, db_path=db_path)
-        except sqlite3.Error:
+        except DB_ERRORS:
             current_app.logger.exception("Could not verify OTP")
             return _render_login(
                 user=get_logged_in_user(db_path),
@@ -926,7 +926,7 @@ def handle_verify_request(db_path):
     token = request.args.get("token", "")
     try:
         verified_user, streak_event, err = verify_by_token_with_streak(token, db_path=db_path)
-    except sqlite3.Error:
+    except DB_ERRORS:
         current_app.logger.exception("Could not verify link token")
         return _render_login(
             user=get_logged_in_user(db_path),
@@ -957,7 +957,7 @@ def handle_resend_request(db_path):
 
     try:
         outcome = resend_verification(gmail, db_path=db_path)
-    except sqlite3.Error:
+    except DB_ERRORS:
         current_app.logger.exception("Could not resend verification")
         flash("Could not resend verification email. Please try again.", "danger")
         return redirect(url_for("login_page"))
@@ -992,7 +992,7 @@ def handle_profile_request(db_path):
             from modules import assessment as assessment_module
 
             assessment_summary = assessment_module.get_latest_assessment(user["student_id"], db_path)
-        except sqlite3.Error:
+        except DB_ERRORS:
             assessment_summary = None
 
     streak = user["current_streak"] if user else 0

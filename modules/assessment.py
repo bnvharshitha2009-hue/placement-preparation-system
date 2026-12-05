@@ -31,7 +31,7 @@ from datetime import datetime
 
 from flask import current_app, flash, redirect, render_template, request, session, url_for
 
-from database import db_session, fetch_all, fetch_one
+from database import DB_ERRORS, db_session, fetch_all, fetch_one
 from modules import assessment_catalog as catalog
 from modules import auth as auth_module
 from modules import question_generator as qg
@@ -897,7 +897,7 @@ def handle_assessment_request(db_path):
                 "question_set": data["question_set"],
                 "answers": data["answers"],
             }
-        except (sqlite3.Error, ValueError):
+        except (*DB_ERRORS, ValueError):
             current_app.logger.exception("Could not save the skill assessment")
             return _render_form(
                 form=request.form,
@@ -914,7 +914,7 @@ def handle_assessment_request(db_path):
         try:
             result = get_latest_assessment(student_id, db_path)
             history = get_assessment_history(student_id, db_path) if result is not None else []
-        except sqlite3.Error:
+        except DB_ERRORS:
             current_app.logger.exception("Could not load the skill assessment")
             return _render_form(status=500, general_error="Sorry, the result could not be loaded.")
         if result is None:
@@ -966,7 +966,7 @@ def handle_assessment_request(db_path):
                 latest_assessment = get_latest_assessment(logged_user["student_id"], db_path)
                 if latest_assessment is not None:
                     latest_history = get_assessment_history(logged_user["student_id"], db_path)
-            except sqlite3.Error:
+            except DB_ERRORS:
                 latest_assessment = None
                 latest_history = None
     return _render_form(

@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta
 
 from flask import current_app, flash, redirect, render_template, request, url_for
 
-from database import db_session, fetch_all, fetch_one
+from database import DB_ERRORS, db_session, fetch_all, fetch_one
 from modules import assessment as assessment_module
 from modules import auth as auth_module
 
@@ -845,7 +845,7 @@ def handle_planner_request(db_path):
                     flash("Task reopened and re-added to your upcoming schedule.", "info")
                 else:
                     flash("Task status updated.", "success")
-            except sqlite3.Error:
+            except DB_ERRORS:
                 current_app.logger.exception("Could not update task status")
                 return _render_planner(
                     db_path,
@@ -866,7 +866,7 @@ def handle_planner_request(db_path):
                     f"with {reb['buffer_days']} buffer day(s) remaining.",
                     "info",
                 )
-            except sqlite3.Error:
+            except DB_ERRORS:
                 current_app.logger.exception("Could not rebalance schedule")
                 return _render_planner(db_path, selected_student_id=student_id,
                                        general_error="Could not rebalance the schedule.", status=500)
@@ -918,7 +918,7 @@ def handle_planner_request(db_path):
                 f"(starting {data['daily_start_time']} daily up to {data['interview_date'].isoformat()})!",
                 "success",
             )
-        except sqlite3.Error:
+        except DB_ERRORS:
             current_app.logger.exception("Could not generate preparation plan")
             return _render_planner(
                 db_path,
@@ -934,7 +934,7 @@ def handle_planner_request(db_path):
     student_id = request.args.get("student", type=int)
     try:
         return _render_planner(db_path, selected_student_id=student_id)
-    except sqlite3.Error:
+    except DB_ERRORS:
         current_app.logger.exception("Could not load preparation planner")
         return render_template(
             "planner.html",

@@ -20,7 +20,7 @@ from datetime import date, datetime
 
 from flask import current_app, flash, redirect, render_template, request, url_for
 
-from database import db_session, fetch_all, fetch_one
+from database import DB_ERRORS, db_session, fetch_all, fetch_one
 from modules import auth as auth_module
 
 MILESTONE_CATEGORY = "Interview Milestone"
@@ -929,7 +929,7 @@ def handle_progress_request(db_path):
                 f"Practice result saved for {data['topic']} ({data['score']:g}/{data['max_score']:g}).",
                 "success",
             )
-        except (sqlite3.Error, ValueError):
+        except (*DB_ERRORS, ValueError):
             current_app.logger.exception("Could not save practice result")
             dashboard = build_dashboard_data(student_id=student_id, db_path=db_path)
             return (
@@ -950,7 +950,7 @@ def handle_progress_request(db_path):
     student_id = request.args.get("student", type=int)
     try:
         dashboard = build_dashboard_data(student_id=student_id, db_path=db_path)
-    except sqlite3.Error:
+    except DB_ERRORS:
         current_app.logger.exception("Could not load progress dashboard")
         dashboard = build_dashboard_data(student_id=None, db_path=db_path) if False else {
             "students": [],

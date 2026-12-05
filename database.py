@@ -26,6 +26,12 @@ import re
 import sqlite3
 from contextlib import contextmanager
 
+try:
+    import psycopg2 as _psycopg2
+    DB_ERRORS = (sqlite3.Error, _psycopg2.Error)
+except ImportError:
+    DB_ERRORS = (sqlite3.Error,)
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # The database file location. Override it with the DATABASE_PATH environment
@@ -308,7 +314,11 @@ class _PgConnectionWrapper:
         import psycopg2
         import psycopg2.extras
 
-        self._conn = psycopg2.connect(dsn, cursor_factory=psycopg2.extras.RealDictCursor)
+        self._conn = psycopg2.connect(
+            dsn,
+            cursor_factory=psycopg2.extras.RealDictCursor,
+            connect_timeout=15,
+        )
 
     def cursor(self):
         return _PgCursorWrapper(self._conn.cursor())
@@ -377,27 +387,34 @@ def db_session(db_path=None):
 def init_db(db_path=None):
     """Create all shared tables and apply safe additive column migrations."""
     with db_session(db_path) as conn:
-        conn.executescript(SCHEMA)
-        _ensure_columns(
-            conn,
-            "user_logins",
-            (
-                ("current_streak", "INTEGER NOT NULL DEFAULT 0"),
-                ("best_streak", "INTEGER NOT NULL DEFAULT 0"),
-                ("last_login_date", "TEXT"),
-                ("last_streak_at", "TEXT"),
-                ("total_login_days", "INTEGER NOT NULL DEFAULT 0"),
-            ),
-        )
-        _ensure_columns(
-            conn,
-            "preparation_tasks",
-            (
-                ("time_slot", "TEXT"),
-                ("estimated_minutes", "INTEGER NOT NULL DEFAULT 60"),
-                ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
-            ),
-        )
+        is_pg = getattr(conn, "is_postgres", False)
+        if is_pg:
+            conn.execute("SELECT pg_advisory_lock(847291)")
+        try:
+            conn.executescript(SCHEMA)
+            _ensure_columns(
+                conn,
+                "user_logins",
+                (
+                    ("current_streak", "INTEGER NOT NULL DEFAULT 0"),
+                    ("best_streak", "INTEGER NOT NULL DEFAULT 0"),
+                    ("last_login_date", "TEXT"),
+                    ("last_streak_at", "TEXT"),
+                    ("total_login_days", "INTEGER NOT NULL DEFAULT 0"),
+                ),
+            )
+            _ensure_columns(
+                conn,
+                "preparation_tasks",
+                (
+                    ("time_slot", "TEXT"),
+                    ("estimated_minutes", "INTEGER NOT NULL DEFAULT 60"),
+                    ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
+                ),
+            )
+        finally:
+            if is_pg:
+                conn.execute("SELECT pg_advisory_unlock(847291)")
 
 
 def _ensure_columns(conn, table_name, columns):

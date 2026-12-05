@@ -20,7 +20,7 @@ from datetime import date
 
 from flask import current_app, flash, redirect, render_template, request, url_for
 
-from database import db_session, fetch_all
+from database import DB_ERRORS, db_session, fetch_all
 from modules import assessment as assessment_module
 from modules import auth as auth_module
 from modules import planner as planner_module
@@ -434,7 +434,7 @@ def handle_practice_request(db_path):
                     f"Scheduled '{data['title']}' on {data['due_date'].isoformat()} at {data['start_time']}.",
                     "success",
                 )
-            except sqlite3.Error:
+            except DB_ERRORS:
                 current_app.logger.exception("Could not schedule practice test")
                 return _render_practice(
                     db_path,
@@ -500,7 +500,7 @@ def handle_practice_request(db_path):
                     )
                 else:
                     flash(f"Practice test graded: {graded['score']} / {graded['max_score']} ({graded['percent']}%).", "info")
-            except sqlite3.Error:
+            except DB_ERRORS:
                 current_app.logger.exception("Could not save practice attempt")
                 return _render_practice(
                     db_path,

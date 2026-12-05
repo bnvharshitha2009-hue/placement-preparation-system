@@ -721,3 +721,37 @@ class TestHomepageHeroAndVideo:
                     assert resp.status_code in (200, 206)
                 finally:
                     resp.close()
+
+    def test_previous_user_history_not_displayed_on_modules(self, client, db_path):
+        from modules import assessment as am
+
+        am.save_assessment(
+            {"name": "Akshay kanna", "email": "akshay@example.com", "branch": "IT", "year": 3},
+            {"aptitude": 2, "coding": 3, "technical": 2, "hr": 4},
+            db_path,
+        )
+
+        # Unauthenticated visitor should not see Akshay kanna's history or student dropdown
+        for route in ("/planner", "/practice", "/progress"):
+            html = client.get(route).get_data(as_text=True)
+            assert "Akshay kanna" not in html
+            assert "Student:" not in html
+
+        # Newly logged-in user without an assessment should also not see Akshay kanna's history
+        reg = client.post(
+            "/login",
+            data={
+                "gmail": "newuser@gmail.com",
+                "university_name": "Anna University",
+                "full_name": "New User",
+            },
+            follow_redirects=True,
+        )
+        assert reg.status_code == 200
+        user = auth_module.get_user_by_gmail("newuser@gmail.com", db_path)
+        client.get(f"/verify?token={user['verification_token']}", follow_redirects=True)
+
+        for route in ("/planner", "/practice", "/progress"):
+            html = client.get(route).get_data(as_text=True)
+            assert "Akshay kanna" not in html
+            assert "Student:" not in html

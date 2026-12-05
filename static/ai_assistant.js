@@ -67,20 +67,27 @@
   }
 
   function speakText(text) {
-    if (!("speechSynthesis" in window) || !text) return;
+    if (!("speechSynthesis" in window) || !text) {
+      if (novaRing) novaRing.classList.remove("is-speaking");
+      if (novaStatusEl) novaStatusEl.textContent = "Draco is listening...";
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = 1.0;
       if (novaRing) novaRing.classList.add("is-speaking");
       if (novaStatusEl) novaStatusEl.textContent = "Draco is speaking";
-      utter.onend = function () {
+      const finishSpeaking = function () {
         if (novaRing) novaRing.classList.remove("is-speaking");
         if (novaStatusEl) novaStatusEl.textContent = "Draco is listening...";
       };
+      utter.onend = finishSpeaking;
+      utter.onerror = finishSpeaking;
       window.speechSynthesis.speak(utter);
     } catch (_err) {
-      // Ignore TTS errors in headless browsers
+      if (novaRing) novaRing.classList.remove("is-speaking");
+      if (novaStatusEl) novaStatusEl.textContent = "Draco is listening...";
     }
   }
 

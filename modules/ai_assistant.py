@@ -21,7 +21,7 @@ from database import db_session, fetch_all, fetch_one
 from modules import auth as auth_module
 
 DRACO_GEMINI_MODEL = os.getenv("DRACO_GEMINI_MODEL", "gemini-2.5-flash")
-DRACO_TIMEOUT_SECONDS = float(os.getenv("DRACO_TIMEOUT_SECONDS", "4.5"))
+DRACO_TIMEOUT_SECONDS = float(os.getenv("DRACO_TIMEOUT_SECONDS", "2.0"))
 _CLIENT_CACHE = {}
 
 FOLLOWUP_JSON_SCHEMA = {
@@ -203,7 +203,7 @@ def handle_ai_assistant_request(db_path):
         )
         return redirect(url_for("ai_assistant_session_page", session_id=session_id))
 
-    sessions = list_interview_sessions(student_id=student_id, db_path=db_path)
+    sessions = list_interview_sessions(student_id=student_id, db_path=db_path) if student_id is not None else []
     recommended_topics = get_recommended_focus_topics(student_id, db_path)
     return render_template(
         "ai_assistant.html",
@@ -226,7 +226,7 @@ def handle_session_request(session_id, db_path):
         return redirect(url_for("ai_assistant_page"))
 
     student_id = _resolve_active_student_id(db_path)
-    sessions = list_interview_sessions(student_id=student_id, db_path=db_path)
+    sessions = list_interview_sessions(student_id=student_id, db_path=db_path) if student_id is not None else []
     report = get_interview_report(session_id, db_path) if session_data["status"] == "completed" else None
     return render_template(
         "ai_assistant.html",
@@ -448,6 +448,124 @@ def extract_key_phrase(answer_text):
     return " ".join(words[:4])
 
 
+_GREETING_EXACT = {
+    "hi", "hello", "hey", "hii", "hiii", "heya", "hiya", "hola", "howdy",
+    "yo", "sup", "namaste", "good morning", "good afternoon", "good evening",
+    "hi draco", "hello draco", "hey draco", "hi there", "hello there",
+    "hey there", "how are you", "how are u", "whats up", "what's up",
+    "hi how are you", "hello how are you", "hey how are you",
+}
+
+_GREETING_WORDS = {
+    "hi", "hello", "hey", "hii", "hiii", "heya", "hiya", "hola", "howdy",
+    "yo", "sup", "namaste", "draco", "there", "sir", "bro", "good",
+    "morning", "afternoon", "evening", "how", "are", "you", "u", "doing",
+    "today", "whats", "what's", "up", "im", "i'm", "fine", "great",
+    "thanks", "thank",
+}
+
+_NON_ANSWER_EXACT = {
+    "ok", "okay", "k", "yes", "no", "yeah", "yep", "nope", "nah", "idk",
+    "i dont know", "i don't know", "dont know", "don't know", "not sure",
+    "nothing", "none", "skip", "pass", "next", "lol", "lmao", "hmm",
+    "hm", "uh", "um", "test", "testing", "abc", "asdf", "qwerty",
+    "maybe", "whatever", "bye", "stop", "quit", "exit", "bored",
+}
+
+_OFF_TOPIC_KEYWORDS = {
+    "weather", "rain", "sunny", "temperature", "pizza", "biryani", "burger",
+    "food", "lunch", "dinner", "breakfast", "coffee", "tea", "cricket",
+    "football", "soccer", "movie", "movies", "netflix", "song", "songs",
+    "music", "joke", "jokes", "funny", "game", "games", "pubg", "valorant",
+    "sleep", "sleeping", "hungry", "holiday", "vacation", "weekend",
+    "girlfriend", "boyfriend", "crush", "horoscope", "astrology",
+}
+
+_ON_TOPIC_KEYWORDS = {
+    "project", "built", "build", "app", "application", "api", "apis",
+    "database", "db", "dbms", "sql", "nosql", "python", "java", "c++",
+    "javascript", "code", "coding", "function", "class", "object", "oop",
+    "server", "client", "frontend", "backend", "fullstack", "data",
+    "algorithm", "algorithms", "complexity", "table", "tables", "query",
+    "queries", "test", "testing", "bug", "bugs", "error", "errors",
+    "deploy", "deployment", "team", "work", "worked", "experience",
+    "system", "architecture", "design", "model", "cache", "caching",
+    "queue", "thread", "memory", "react", "flask", "django", "node",
+    "html", "css", "git", "docker", "cloud", "aws", "service", "user",
+    "users", "feature", "features", "performance", "latency", "security",
+    "auth", "login", "normalize", "normal", "normalization", "foreign",
+    "key", "keys", "index", "schema", "inheritance", "polymorphism",
+    "encapsulation", "abstraction", "array", "list", "tree", "graph",
+    "sort", "search", "hash", "stack", "heap", "time", "space", "http",
+    "rest", "json", "endpoint", "pool", "pooling", "connection",
+    "transaction", "acid", "join", "joins", "interview", "role",
+    "challenge", "solved", "fixed", "implemented", "created", "developed",
+    "managed", "led", "conflict", "deadline", "mistake", "strength",
+    "weakness", "learned", "learn", "handled", "prevented", "canteen",
+    "order", "orders", "menu", "price", "prices",
+}
+
+_PREFIX_PATTERNS = (
+    r"^hello!\s*let's continue(?:\s+with\s+our\s+interview)?[:\s—-]*",
+    r"^that\s+(?:sounds|seems)\s+(?:a\s+bit\s+)?off-topic[^—:-]*[—:-]\s*",
+)
+
+
+def _normalize_text(text):
+    """Lowercase and strip punctuation for fast intent matching."""
+    cleaned = re.sub(r"[^\w\s']", " ", (text or "").lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _is_greeting(text):
+    """Return True if the candidate's message is only a greeting/small talk."""
+    norm = _normalize_text(text)
+    if not norm:
+        return False
+    if norm in _GREETING_EXACT:
+        return True
+    words = norm.split()
+    return len(words) <= 5 and all(w in _GREETING_WORDS for w in words)
+
+
+def _is_off_topic(text):
+    """Return True if the message is a non-answer or clearly off-topic chatter."""
+    norm = _normalize_text(text)
+    if not norm:
+        return True
+    if norm in _NON_ANSWER_EXACT:
+        return True
+    words = norm.split()
+    word_set = set(words)
+    if word_set & _ON_TOPIC_KEYWORDS:
+        return False
+    if len(words) <= 2:
+        return True
+    if word_set & _OFF_TOPIC_KEYWORDS:
+        return True
+    # Short unrelated questions to Draco (e.g. "who are you", "tell me something")
+    if norm.startswith(("what is your", "who are you", "tell me a", "can you sing", "what's the")):
+        return True
+    return False
+
+
+def _get_last_draco_question(session_data):
+    """Extract the most recent question Draco asked so it can be continued/re-asked."""
+    for turn in reversed(session_data.get("turns", [])):
+        if turn.get("speaker") == "nova":
+            content = (turn.get("content") or "").strip()
+            for pat in _PREFIX_PATTERNS:
+                content = re.sub(pat, "", content, flags=re.IGNORECASE).strip()
+            if content:
+                return content
+    topic = session_data.get("current_topic") or session_data.get("focus_topic") or TOPIC_PRESETS[0]
+    role = session_data.get("role_title") or ROLE_PRESETS[0]
+    return (
+        f"Let's practise for {role}. Tell me about a project you're proud of "
+        f"related to {topic}, and I'll ask about the parts you actually built."
+    )
+
+
 def _next_topic_for_session(current_topic):
     """Advance to the next topic in TOPIC_PRESETS when current topic depth finishes."""
     try:
@@ -501,9 +619,31 @@ def _get_genai_client(api_key):
 
 def generate_draco_followup(session_data, user_answer, api_key=None):
     """
-    Generate Draco's next follow-up question using Gemini (`google-genai`)
-    when an API key is available, with fast timeout and deterministic fallback.
+    Generate Draco's next follow-up question using instant local handling for
+    greetings/off-topic replies and Gemini (`google-genai`) with fast timeout
+    and deterministic fallback for technical answers.
     """
+    current_topic = session_data["current_topic"]
+    current_step = max(1, int(session_data.get("topic_step", 1)))
+
+    if _is_greeting(user_answer):
+        last_question = _get_last_draco_question(session_data)
+        return {
+            "highlighted_phrase": "",
+            "nova_reply": f"Hello! Let's continue with our interview: {last_question}",
+            "next_topic": current_topic,
+            "depth_step": current_step,
+        }
+
+    if _is_off_topic(user_answer):
+        last_question = _get_last_draco_question(session_data)
+        return {
+            "highlighted_phrase": "",
+            "nova_reply": f"That seems off-topic for our interview. Let's stay focused — {last_question}",
+            "next_topic": current_topic,
+            "depth_step": current_step,
+        }
+
     key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         return _fallback_followup(session_data, user_answer)
@@ -516,11 +656,14 @@ def generate_draco_followup(session_data, user_answer, api_key=None):
         ]
         prompt = (
             f"You are Draco, a sharp technical interviewer for '{session_data['role_title']}'.\n"
-            f"Topic: {session_data['current_topic']} "
-            f"(step {session_data['topic_step']}/{session_data['topic_max_steps']}).\n"
+            f"Topic: {current_topic} "
+            f"(step {current_step}/{session_data['topic_max_steps']}).\n"
             + ("\n".join(history_lines) + "\n" if history_lines else "")
             + f"Candidate: {user_answer}\n"
-            "Return JSON: `highlighted_phrase` (exact 2-5 words from Candidate), "
+            "Rules: If Candidate only greets you, say 'Hello!' and repeat the last question. "
+            "If Candidate is off-topic or unrelated to the question/role, politely say it is off-topic, "
+            "ask the SAME question again, and keep next_topic and depth_step unchanged. "
+            "Otherwise return JSON: `highlighted_phrase` (exact 2-5 words from Candidate), "
             "`nova_reply` (1 concise probing follow-up referencing that phrase), "
             "`next_topic`, `depth_step`."
         )

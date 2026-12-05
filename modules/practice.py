@@ -299,20 +299,22 @@ def _resolve_selected_student(students, db_path, requested_id=None):
     if not students:
         return None
     valid_ids = {s["id"] for s in students}
+    logged_user = auth_module.get_logged_in_user(db_path)
+    if logged_user:
+        active_sid = logged_user.get("student_id")
+        return active_sid if active_sid in valid_ids else None
     if requested_id in valid_ids:
         return requested_id
-    logged_user = auth_module.get_logged_in_user(db_path)
-    if logged_user and logged_user.get("student_id") in valid_ids:
-        return logged_user["student_id"]
-    return students[0]["id"]
+    return None
 
 
 def _render_practice(db_path, selected_student_id=None, category_key="aptitude", set_id=1,
                      task_id=None, ai_set_id=None, practice_result=None, quiz_errors=None,
                      form_values=None, schedule_errors=None, schedule_form=None,
                      general_error=None, status=200):
-    students = planner_module.get_students_with_assessments(db_path)
-    student_id = _resolve_selected_student(students, db_path, requested_id=selected_student_id)
+    all_students = planner_module.get_students_with_assessments(db_path)
+    student_id = _resolve_selected_student(all_students, db_path, requested_id=selected_student_id)
+    students = [s for s in all_students if s["id"] == student_id] if student_id else []
 
     plan = planner_module.get_student_plan(student_id, db_path) if student_id else None
     history = get_practice_history(student_id, db_path) if student_id else []

@@ -21,6 +21,7 @@ from datetime import date, datetime
 from flask import current_app, flash, redirect, render_template, request, url_for
 
 from database import db_session, fetch_all, fetch_one
+from modules import auth as auth_module
 
 MILESTONE_CATEGORY = "Interview Milestone"
 WEAK_SCORE_THRESHOLD = 50.0
@@ -749,16 +750,25 @@ def build_dashboard_data(student_id=None, db_path=None):
     Assemble the complete Progress Dashboard context from the SQLite database.
     Handles missing students or empty tables gracefully.
     """
-    students = get_all_students(db_path)
+    all_students = get_all_students(db_path)
+    logged_user = auth_module.get_logged_in_user(db_path)
     selected_student = None
     not_found_error = None
 
-    if student_id is not None:
+    if logged_user:
+        active_sid = logged_user.get("student_id")
+        if active_sid is not None:
+            selected_student = get_student(active_sid, db_path)
+        students = [s for s in all_students if s["id"] == active_sid] if selected_student else []
+    elif student_id is not None:
         selected_student = get_student(student_id, db_path)
         if selected_student is None:
             not_found_error = "No student record was found for that selection."
-    elif students:
-        selected_student = get_student(students[0]["id"], db_path)
+            students = []
+        else:
+            students = [s for s in all_students if s["id"] == selected_student["id"]]
+    else:
+        students = []
 
     if selected_student is None:
         quiz_metrics = calculate_quiz_metrics([])

@@ -12,7 +12,7 @@
     </p>
   </div>
 
-  {% if students %}
+  {% if students|length > 1 %}
   <form method="get" action="{{ url_for('practice_page') }}" class="d-flex align-items-center gap-2">
     <label for="practice-student-select" class="form-label mb-0 small text-muted text-nowrap">Student:</label>
     <select id="practice-student-select" name="student" class="form-select form-select-sm" onchange="this.form.submit()">

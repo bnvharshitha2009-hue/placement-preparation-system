@@ -314,3 +314,57 @@ class TestPart5IntegrationAndE2E:
         assert row is not None
         assert row["topic"] == "DBMS"
         assert row["max_score"] == 100
+
+
+class TestPart6GreetingOffTopicAndIsolation:
+    def test_greeting_says_hello_continues_question_immediately(self, client, db_path, monkeypatch):
+        # Even if GEMINI_API_KEY is set, greeting must respond immediately without calling Gemini
+        monkeypatch.setenv("GEMINI_API_KEY", "fake-key-should-not-be-called")
+        sid = aia.create_interview_session(
+            db_path, role_title="Python Developer: Freshers", focus_topic="DBMS"
+        )
+        resp = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={"answer": "hi", "elapsed_seconds": 5},
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["nova_reply"].lower().startswith("hello!")
+        assert "DBMS" in data["nova_reply"]
+        assert "Tell me about a project you're proud of" in data["nova_reply"]
+        assert data["topic_step"] == 1
+        assert data["current_topic"] == "DBMS"
+
+    def test_off_topic_reasks_same_question_immediately(self, client, db_path, monkeypatch):
+        monkeypatch.setenv("GEMINI_API_KEY", "fake-key-should-not-be-called")
+        sid = aia.create_interview_session(
+            db_path, role_title="Full Stack Developer", focus_topic="APIs & Backend"
+        )
+        resp = client.post(
+            f"/ai-assistant/session/{sid}/turn",
+            json={"answer": "I like eating pizza and watching cricket", "elapsed_seconds": 12},
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert "off-topic" in data["nova_reply"].lower()
+        assert "Tell me about a project you're proud of" in data["nova_reply"]
+        assert data["topic_step"] == 1
+        assert data["current_topic"] == "APIs & Backend"
+
+    def test_unauthenticated_ai_assistant_does_not_show_previous_sessions(self, client, db_path):
+        from modules import assessment as am
+
+        saved = am.save_assessment(
+            {"name": "Previous User", "email": "prev@example.com", "branch": "IT", "year": 3},
+            {"aptitude": 3, "coding": 3, "technical": 3, "hr": 3},
+            db_path,
+        )
+        aia.create_interview_session(
+            db_path,
+            role_title="Secret Previous Role",
+            focus_topic="DBMS",
+            student_id=saved["student_id"],
+        )
+        html = client.get("/ai-assistant").get_data(as_text=True)
+        assert "Secret Previous Role" not in html
+        assert "0 total" in html

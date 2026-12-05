@@ -767,15 +767,23 @@ def update_task_status(task_id, student_id, new_status, db_path=None, today=None
 # ---------------------------------------------------------------------------
 def _render_planner(db_path, selected_student_id=None, form=None, errors=None,
                     general_error=None, status=200):
-    students = get_students_with_assessments(db_path)
+    all_students = get_students_with_assessments(db_path)
+    valid_ids = {s["id"] for s in all_students}
+    logged_user = auth_module.get_logged_in_user(db_path)
 
-    if selected_student_id is None and students:
-        logged_user = auth_module.get_logged_in_user(db_path)
-        valid_ids = {s["id"] for s in students}
-        if logged_user and logged_user.get("student_id") in valid_ids:
-            selected_student_id = logged_user["student_id"]
+    if logged_user:
+        active_sid = logged_user.get("student_id")
+        if active_sid in valid_ids:
+            selected_student_id = active_sid
+            students = [s for s in all_students if s["id"] == active_sid]
         else:
-            selected_student_id = students[0]["id"]
+            selected_student_id = None
+            students = []
+    elif selected_student_id in valid_ids:
+        students = [s for s in all_students if s["id"] == selected_student_id]
+    else:
+        selected_student_id = None
+        students = []
 
     assessment = None
     plan = None

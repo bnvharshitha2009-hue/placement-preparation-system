@@ -22,6 +22,7 @@ pass the values separately. This prevents SQL injection:
 """
 
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 
@@ -30,6 +31,18 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # The database file location. Override it with the DATABASE_PATH environment
 # variable. *.db files are listed in .gitignore, so they are never committed.
 DEFAULT_DB_PATH = os.environ.get("DATABASE_PATH", os.path.join(BASE_DIR, "placement.db"))
+
+
+def _get_database_url(db_path=None):
+    """Return a PostgreSQL URL when configured and no local SQLite test path is passed."""
+    env_url = os.environ.get("DATABASE_URL", "").strip()
+    if not env_url:
+        return None
+    if db_path is not None and db_path != env_url and db_path != DEFAULT_DB_PATH:
+        return None
+    if env_url.startswith("postgres://"):
+        env_url = "postgresql://" + env_url[len("postgres://"):]
+    return env_url
 
 
 # ---------------------------------------------------------------------------
@@ -224,10 +237,117 @@ TABLE_NAMES = (
 
 
 # ---------------------------------------------------------------------------
+# PostgreSQL compatibility helpers
+# ---------------------------------------------------------------------------
+def _translate_sql(sql):
+    """Translate SQLite-style SQL (? placeholders, datetime('now', 'localtime')) to PostgreSQL."""
+    sql = re.sub(
+        r"datetime\(\s*'now'\s*,\s*'localtime'\s*\)",
+        "TO_CHAR(CURRENT_TIMESTAMP, 'YYYY-MM-DD HH24:MI:SS')",
+        sql,
+        flags=re.IGNORECASE,
+    )
+    out = []
+    in_single = False
+    i = 0
+    while i < len(sql):
+        ch = sql[i]
+        if ch == "'":
+            out.append(ch)
+            if in_single and i + 1 < len(sql) and sql[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_single = not in_single
+        elif ch == "?" and not in_single:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+class _PgCursorWrapper:
+    def __init__(self, cur):
+        self._cur = cur
+        self.lastrowid = None
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    def execute(self, sql, params=()):
+        pg_sql = _translate_sql(sql)
+        stripped = pg_sql.lstrip()
+        is_insert = stripped.upper().startswith("INSERT ")
+        has_returning = "RETURNING " in stripped.upper()
+        if is_insert and not has_returning:
+            pg_sql = pg_sql.rstrip().rstrip(";") + " RETURNING id"
+            self._cur.execute(pg_sql, params or ())
+            row = self._cur.fetchone()
+            self.lastrowid = row["id"] if row and "id" in row else None
+        else:
+            self._cur.execute(pg_sql, params or ())
+            self.lastrowid = None
+        return self
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def __iter__(self):
+        return iter(self._cur)
+
+
+class _PgConnectionWrapper:
+    is_postgres = True
+
+    def __init__(self, dsn):
+        import psycopg2
+        import psycopg2.extras
+
+        self._conn = psycopg2.connect(dsn, cursor_factory=psycopg2.extras.RealDictCursor)
+
+    def cursor(self):
+        return _PgCursorWrapper(self._conn.cursor())
+
+    def execute(self, sql, params=()):
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def executescript(self, script):
+        pg_script = script.replace(
+            "INTEGER PRIMARY KEY AUTOINCREMENT",
+            "SERIAL PRIMARY KEY",
+        )
+        pg_script = _translate_sql(pg_script)
+        with self._conn.cursor() as cur:
+            for stmt in pg_script.split(";"):
+                stmt = stmt.strip()
+                if stmt:
+                    cur.execute(stmt)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+
+# ---------------------------------------------------------------------------
 # Connection helpers
 # ---------------------------------------------------------------------------
 def get_connection(db_path=None):
     """Open a connection. Rows can be used like dictionaries: row["name"]."""
+    dsn = _get_database_url(db_path)
+    if dsn:
+        return _PgConnectionWrapper(dsn)
     conn = sqlite3.connect(db_path or DEFAULT_DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")  # SQLite needs this for every connection
@@ -281,11 +401,20 @@ def init_db(db_path=None):
 
 
 def _ensure_columns(conn, table_name, columns):
-    """Safely add missing additive columns to an existing SQLite table."""
-    existing_cols = {
-        row["name"]
-        for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
-    }
+    """Safely add missing additive columns to an existing table."""
+    if getattr(conn, "is_postgres", False):
+        existing_cols = {
+            row["column_name"]
+            for row in conn.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ?",
+                (table_name,),
+            ).fetchall()
+        }
+    else:
+        existing_cols = {
+            row["name"]
+            for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+        }
     for col_name, col_def in columns:
         if col_name not in existing_cols:
             conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
@@ -318,11 +447,18 @@ def execute(sql, params=(), db_path=None):
 
 def list_tables(db_path=None):
     """Names of all tables in the database (used to check the setup)."""
-    rows = fetch_all(
-        "SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE ? ORDER BY name",
-        ("table", "sqlite_%"),
-        db_path,
-    )
+    if _get_database_url(db_path):
+        rows = fetch_all(
+            "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ? ORDER BY table_name",
+            ("public",),
+            db_path,
+        )
+    else:
+        rows = fetch_all(
+            "SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE ? ORDER BY name",
+            ("table", "sqlite_%"),
+            db_path,
+        )
     return [r["name"] for r in rows]
 
 

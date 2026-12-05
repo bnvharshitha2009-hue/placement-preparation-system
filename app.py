@@ -118,7 +118,9 @@ def create_app(config=None):
         create_app({"TESTING": True, "DATABASE": "test.db"})
     """
     if not (config and config.get("TESTING")):
-        load_env_file()
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        load_env_file(os.path.join(base_dir, ".env.local"))
+        load_env_file(os.path.join(base_dir, ".env"))
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)

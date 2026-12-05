@@ -18,11 +18,14 @@ What this module does
    logged-in user to their `students` assessment & planner records via `session`.
 """
 
+import json
 import os
 import re
 import secrets
 import smtplib
 import sqlite3
+import urllib.error
+import urllib.request
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 
@@ -151,11 +154,16 @@ def get_smtp_config():
 
     # Google shows App Passwords in 4-character space-separated groups; remove spaces for SMTP AUTH.
     app_password = "".join(raw_password.split()) if host.lower().endswith("gmail.com") else raw_password
+    brevo_key = (os.environ.get("BREVO_API_KEY") or "").strip()
+    brevo_sender = (os.environ.get("BREVO_SENDER") or sender).strip()
+    has_brevo = bool(brevo_key and brevo_sender)
     has_values = bool(sender and app_password)
-    is_placeholder = has_values and _is_placeholder_credentials(sender, raw_password)
+    is_placeholder = (has_values and _is_placeholder_credentials(sender, raw_password)) or (
+        has_brevo and _is_placeholder_credentials(brevo_sender, brevo_key)
+    )
 
     return {
-        "configured": has_values and not is_placeholder,
+        "configured": (has_values or has_brevo) and not is_placeholder,
         "placeholder": is_placeholder,
         "sender": sender,
         "app_password": app_password,
@@ -214,13 +222,56 @@ def build_verification_email(gmail, full_name, university_name, otp_code, verify
     }
 
 
+def _send_via_brevo(sender, recipients, subject, body, api_key):
+    """Send verification email over HTTPS using Brevo's transactional API (works on Render Free)."""
+    payload = json.dumps({
+        "sender": {"name": "Placement Prep Hub", "email": sender},
+        "to": [{"email": addr} for addr in recipients],
+        "subject": subject,
+        "textContent": body,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=payload,
+        headers={
+            "accept": "application/json",
+            "api-key": api_key,
+            "content-type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        if resp.status >= 400:
+            raise OSError(f"Brevo API returned HTTP {resp.status}")
+
+
 def send_verification_email(recipients, subject, body, smtp_config=None):
     """
-    Send the university verification email over Gmail SMTP when configured;
-    otherwise return local_preview metadata so local testing works without SMTP.
+    Send the university verification email via Brevo HTTPS API (if BREVO_API_KEY
+    is set) or Gmail SMTP; otherwise return local_preview metadata.
     """
     cfg = smtp_config if smtp_config is not None else get_smtp_config()
     sent_to = ", ".join(recipients)
+
+    brevo_api_key = (os.environ.get("BREVO_API_KEY") or "").strip()
+    brevo_sender = (os.environ.get("BREVO_SENDER") or cfg.get("sender") or "").strip()
+    if brevo_api_key and brevo_sender and not _is_placeholder_credentials(brevo_sender, brevo_api_key):
+        try:
+            _send_via_brevo(brevo_sender, recipients, subject, body, brevo_api_key)
+            return {
+                "delivery_mode": "gmail_smtp",
+                "sent_to": sent_to,
+                "error": None,
+            }
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            if has_request_context():
+                current_app.logger.warning("Brevo HTTPS delivery failed, falling back: %s", exc)
+            if not cfg.get("configured"):
+                return {
+                    "delivery_mode": "local_preview",
+                    "sent_to": sent_to,
+                    "error": str(exc),
+                }
 
     if not cfg.get("configured"):
         return {

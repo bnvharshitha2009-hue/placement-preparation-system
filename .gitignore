@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+.neon
+node_modules/
+.env.local
+
+# Neon local env and project link
+.env.local
+.neon

@@ -46,6 +46,77 @@
     width: 100%;
   }
 
+  /* Winding Roadmap Journey (inspired by glowing S-curve pin roadmap) */
+  .roadmap-stage {
+    position: relative;
+    border-radius: 1rem;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.16) 0%, transparent 55%),
+      linear-gradient(180deg, #0d0a18 0%, #171126 52%, #1d152a 100%);
+    border: 1px solid rgba(251, 191, 36, 0.25);
+    min-height: 310px;
+  }
+
+  .roadmap-grid-floor {
+    position: absolute;
+    inset: 38% 0 0 0;
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+    background-size: 44px 28px;
+    transform: perspective(420px) rotateX(48deg);
+    transform-origin: center top;
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  .roadmap-svg {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 290px;
+    display: block;
+  }
+
+  .roadmap-pin-group {
+    cursor: pointer;
+    transition: transform 0.25s ease;
+  }
+
+  .roadmap-pin-group:hover {
+    filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.9));
+  }
+
+  @keyframes pinPulse {
+    0%, 100% { opacity: 0.45; transform: scale(1); }
+    50% { opacity: 0.95; transform: scale(1.22); }
+  }
+
+  .roadmap-active-halo {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: pinPulse 1.8s ease-in-out infinite;
+  }
+
+  .roadmap-tooltip-box {
+    position: absolute;
+    z-index: 5;
+    bottom: 12px;
+    left: 14px;
+    right: 14px;
+    background: rgba(13, 10, 24, 0.88);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(251, 191, 36, 0.32);
+    border-radius: 0.75rem;
+    padding: 0.65rem 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
   @media print {
     body {
       background: #ffffff !important;
@@ -251,7 +322,7 @@
           </div>
         </div>
         <div class="progress mt-1" style="height: 8px;">
-          <div class="progress-bar" role="progressbar"
+          <div class="progress-bar" id="kpi-progress-bar" role="progressbar"
                style="width: {{ task_metrics.completion_percent }}%; {% if task_metrics.completion_percent >= 60 %}background: #10b981;{% elif task_metrics.completion_percent > 0 %}background: #f59e0b;{% endif %}"
                aria-valuenow="{{ task_metrics.completion_percent }}" aria-valuemin="0" aria-valuemax="100"></div>
         </div>
@@ -259,6 +330,93 @@
     </div>
   </div>
 </div>
+
+<!-- 3B. ANIMATED ROADMAP JOURNEY -->
+{% if selected_student and roadmap_tasks %}
+<div class="card hero-card mb-4" id="roadmapJourneyCard">
+  <div class="card-header fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <span><i class="bi bi-signpost-split-fill me-2 text-warning"></i>Animated Preparation Roadmap</span>
+      <div class="small fw-normal text-muted">
+        Each completed task animates your progress along the roadmap from one milestone pin to the next
+      </div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2 no-print">
+      <span class="badge text-bg-dark border border-warning text-warning px-3 py-2" id="roadmap-step-badge">
+        {{ task_metrics.completed }} / {{ task_metrics.total }} Milestones Reached ({{ task_metrics.completion_percent }}%)
+      </span>
+      <button type="button" class="btn btn-sm btn-warning fw-semibold text-dark" id="roadmap-complete-next-btn"
+              {% if task_metrics.completed >= task_metrics.total %}disabled{% endif %}>
+        <i class="bi bi-lightning-charge-fill me-1"></i>
+        {% if task_metrics.completed >= task_metrics.total %}All Milestones Completed{% else %}Complete Next Task{% endif %}
+      </button>
+    </div>
+  </div>
+  <div class="card-body p-3 p-md-4">
+    <div class="roadmap-stage mb-3" id="roadmap-stage">
+      <div class="roadmap-grid-floor"></div>
+      <svg class="roadmap-svg" id="roadmap-svg" viewBox="0 0 1000 300" preserveAspectRatio="xMidYMid meet" aria-label="Animated Preparation Roadmap">
+        <defs>
+          <linearGradient id="roadGlowGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#f59e0b" />
+            <stop offset="50%" stop-color="#fbbf24" />
+            <stop offset="100%" stop-color="#10b981" />
+          </linearGradient>
+          <radialGradient id="pinBaseGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fde68a" stop-opacity="1" />
+            <stop offset="45%" stop-color="#f59e0b" stop-opacity="0.7" />
+            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+          </radialGradient>
+          <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        <!-- Base dark winding road -->
+        <path id="roadmap-base-path"
+              d="M 55 250 C 210 250, 220 190, 390 190 C 560 190, 330 135, 515 128 C 700 120, 620 75, 790 70 C 890 67, 930 48, 955 38"
+              fill="none" stroke="rgba(15, 23, 42, 0.92)" stroke-width="18" stroke-linecap="round" />
+        <path d="M 55 250 C 210 250, 220 190, 390 190 C 560 190, 330 135, 515 128 C 700 120, 620 75, 790 70 C 890 67, 930 48, 955 38"
+              fill="none" stroke="rgba(255, 255, 255, 0.16)" stroke-width="2" stroke-linecap="round" />
+
+        <!-- Animated lit progress path -->
+        <path id="roadmap-progress-path"
+              d="M 55 250 C 210 250, 220 190, 390 190 C 560 190, 330 135, 515 128 C 700 120, 620 75, 790 70 C 890 67, 930 48, 955 38"
+              fill="none" stroke="url(#roadGlowGrad)" stroke-width="6" stroke-linecap="round" filter="url(#softGlow)" />
+
+        <!-- Waypoint pins container -->
+        <g id="roadmap-pins-layer"></g>
+
+        <!-- Moving glowing orb -->
+        <g id="roadmap-orb" style="display: none;">
+          <circle r="16" fill="url(#pinBaseGlow)" />
+          <circle r="5.5" fill="#fef08a" stroke="#f59e0b" stroke-width="2" filter="url(#softGlow)" />
+        </g>
+      </svg>
+
+      <div class="roadmap-tooltip-box">
+        <div class="small">
+          <span class="text-warning fw-bold me-2" id="roadmap-focus-label">Current Milestone:</span>
+          <span class="text-white fw-semibold" id="roadmap-focus-title">
+            {% if task_metrics.completed < task_metrics.total %}
+              {{ (roadmap_tasks | rejectattr('status', 'equalto', 'completed') | list | first).title }}
+            {% else %}
+              All {{ task_metrics.total }} tasks completed — Interview Ready!
+            {% endif %}
+          </span>
+        </div>
+        <div class="small text-muted" id="roadmap-focus-meta">
+          Click any pin on the road to inspect or complete a milestone
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <!-- 4. CHART SECTION -->
 <div class="row g-4 mb-4">
@@ -736,6 +894,7 @@
     }
 
     // Chart B: Preparation Task Completion Doughnut Chart with center total
+    let taskDoughnutChart = null;
     const taskCanvas = document.getElementById("taskCompletionChart");
     if (taskCanvas && chartData.task_total > 0 && window.Chart) {
       const centerTextPlugin = {
@@ -758,7 +917,7 @@
         }
       };
 
-      new Chart(taskCanvas, {
+      taskDoughnutChart = new Chart(taskCanvas, {
         type: "doughnut",
         data: {
           labels: ["Completed", "Pending"],
@@ -797,6 +956,221 @@
         },
         plugins: [centerTextPlugin]
       });
+    }
+
+    // Animated Winding Roadmap Journey
+    const roadmapSvg = document.getElementById("roadmap-svg");
+    const basePath = document.getElementById("roadmap-base-path");
+    const progressPath = document.getElementById("roadmap-progress-path");
+    const pinsLayer = document.getElementById("roadmap-pins-layer");
+    const orbEl = document.getElementById("roadmap-orb");
+    const completeNextBtn = document.getElementById("roadmap-complete-next-btn");
+    const stepBadge = document.getElementById("roadmap-step-badge");
+    const focusLabel = document.getElementById("roadmap-focus-label");
+    const focusTitle = document.getElementById("roadmap-focus-title");
+    const focusMeta = document.getElementById("roadmap-focus-meta");
+
+    let roadmapTasks = {{ roadmap_tasks | tojson }};
+    const activeStudentId = {{ selected_student_id | tojson }};
+
+    if (roadmapSvg && basePath && progressPath && pinsLayer && roadmapTasks.length > 0) {
+      const totalLen = basePath.getTotalLength();
+      progressPath.style.strokeDasharray = `${totalLen} ${totalLen}`;
+
+      function fractionForCount(completedCount, totalCount) {
+        if (totalCount <= 0 || completedCount <= 0) return 0;
+        if (completedCount >= totalCount) return 0.98;
+        return Math.min(0.98, Math.max(0.06, completedCount / totalCount));
+      }
+
+      function renderPins(tasks) {
+        pinsLayer.innerHTML = "";
+        const n = tasks.length;
+        tasks.forEach((task, idx) => {
+          const t = n === 1 ? 0.5 : (idx + 1) / n;
+          const pt = basePath.getPointAtLength(totalLen * Math.min(0.98, Math.max(0.06, t)));
+          const isDone = task.status === "completed";
+          const firstPendingIdx = tasks.findIndex((x) => x.status !== "completed");
+          const isActive = idx === firstPendingIdx;
+
+          const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          g.setAttribute("class", "roadmap-pin-group");
+          g.setAttribute("transform", `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`);
+
+          // Base glow on the road
+          const baseGlow = document.createElementNS("http://www.w3.org/2000/svg", "ellipse");
+          baseGlow.setAttribute("cx", "0");
+          baseGlow.setAttribute("cy", "2");
+          baseGlow.setAttribute("rx", isDone || isActive ? "16" : "9");
+          baseGlow.setAttribute("ry", isDone || isActive ? "7" : "4");
+          baseGlow.setAttribute("fill", isDone ? "url(#pinBaseGlow)" : (isActive ? "url(#pinBaseGlow)" : "rgba(148,163,184,0.2)"));
+          if (isActive) baseGlow.setAttribute("class", "roadmap-active-halo");
+          g.appendChild(baseGlow);
+
+          // Teardrop location pin
+          const pin = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          pin.setAttribute("d", "M 0 -2 C -9 -14, -14 -22, -14 -29 A 14 14 0 1 1 14 -29 C 14 -22, 9 -14, 0 -2 Z");
+          pin.setAttribute("fill", isDone ? "rgba(16, 185, 129, 0.25)" : (isActive ? "rgba(245, 158, 11, 0.28)" : "rgba(30, 41, 59, 0.72)"));
+          pin.setAttribute("stroke", isDone ? "#34d399" : (isActive ? "#fbbf24" : "rgba(255,255,255,0.6)"));
+          pin.setAttribute("stroke-width", isDone || isActive ? "2.4" : "1.6");
+          g.appendChild(pin);
+
+          // Inner dot
+          const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          dot.setAttribute("cx", "0");
+          dot.setAttribute("cy", "-29");
+          dot.setAttribute("r", "4.5");
+          dot.setAttribute("fill", isDone ? "#6ee7b7" : (isActive ? "#fde68a" : "#cbd5e1"));
+          g.appendChild(dot);
+
+          g.addEventListener("mouseenter", () => {
+            if (focusLabel) focusLabel.textContent = `Milestone ${idx + 1} (${task.status === "completed" ? "Completed" : "Pending"}):`;
+            if (focusTitle) focusTitle.textContent = task.title;
+            if (focusMeta) focusMeta.textContent = `${task.category || "Study"} · Due ${task.due_date || "Scheduled"}`;
+          });
+
+          g.addEventListener("click", () => {
+            if (task.status !== "completed") {
+              completeTaskOnRoadmap(task.id);
+            }
+          });
+
+          pinsLayer.appendChild(g);
+        });
+      }
+
+      function animateProgress(fromFrac, toFrac, durationMs = 950) {
+        const startTime = performance.now();
+        orbEl.style.display = "block";
+
+        function step(now) {
+          const elapsed = now - startTime;
+          const rawT = Math.min(1, elapsed / durationMs);
+          const eased = 1 - Math.pow(1 - rawT, 3);
+          const curFrac = fromFrac + (toFrac - fromFrac) * eased;
+          const curLen = totalLen * curFrac;
+
+          progressPath.style.strokeDashoffset = `${Math.max(0, totalLen - curLen)}`;
+          const pt = basePath.getPointAtLength(Math.max(0, Math.min(totalLen, curLen)));
+          orbEl.setAttribute("transform", `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`);
+
+          if (rawT < 1) {
+            requestAnimationFrame(step);
+          }
+        }
+        requestAnimationFrame(step);
+      }
+
+      function syncDashboardUI(tasks, metrics) {
+        roadmapTasks = tasks;
+        renderPins(roadmapTasks);
+
+        if (stepBadge) {
+          stepBadge.textContent = `${metrics.completed} / ${metrics.total} Milestones Reached (${metrics.completion_percent}%)`;
+        }
+        const kpiBar = document.getElementById("kpi-progress-bar");
+        if (kpiBar) {
+          kpiBar.style.width = `${metrics.completion_percent}%`;
+          kpiBar.setAttribute("aria-valuenow", String(metrics.completion_percent));
+        }
+        const nextTask = roadmapTasks.find((t) => t.status !== "completed");
+        if (focusLabel && focusTitle && focusMeta) {
+          if (nextTask) {
+            focusLabel.textContent = "Next Milestone:";
+            focusTitle.textContent = nextTask.title;
+            focusMeta.textContent = `${nextTask.category || "Study"} · Due ${nextTask.due_date || "Scheduled"}`;
+          } else {
+            focusLabel.textContent = "Journey Complete:";
+            focusTitle.textContent = `All ${metrics.total} tasks completed — Interview Ready!`;
+            focusMeta.textContent = "Great job staying consistent!";
+          }
+        }
+        if (completeNextBtn) {
+          if (!nextTask) {
+            completeNextBtn.disabled = true;
+            completeNextBtn.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>All Milestones Completed';
+          } else {
+            completeNextBtn.disabled = false;
+            completeNextBtn.innerHTML = '<i class="bi bi-lightning-charge-fill me-1"></i>Complete Next Task';
+          }
+        }
+        if (typeof taskDoughnutChart !== "undefined" && taskDoughnutChart) {
+          chartData.task_completed = metrics.completed;
+          chartData.task_pending = metrics.pending;
+          chartData.task_total = metrics.total;
+          taskDoughnutChart.data.datasets[0].data = [metrics.completed, metrics.pending];
+          taskDoughnutChart.update();
+        }
+      }
+
+      async function completeTaskOnRoadmap(taskId) {
+        if (!activeStudentId || !taskId) return;
+        const prevCompleted = roadmapTasks.filter((t) => t.status === "completed").length;
+        const totalCount = roadmapTasks.length;
+
+        const body = new URLSearchParams({
+          action: "toggle_roadmap_task",
+          student_id: String(activeStudentId),
+          task_id: String(taskId),
+          status: "completed",
+        });
+
+        try {
+          const resp = await fetch("{{ url_for('progress_page') }}", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: body.toString(),
+          });
+          const payload = await resp.json();
+          if (!payload.ok) return;
+
+          const newCompleted = payload.task_metrics.completed;
+          const newTotal = payload.task_metrics.total;
+          try {
+            localStorage.setItem(`roadmap_completed_${activeStudentId}`, String(newCompleted));
+          } catch (_) {}
+
+          syncDashboardUI(payload.roadmap_tasks, payload.task_metrics);
+          animateProgress(
+            fractionForCount(prevCompleted, totalCount),
+            fractionForCount(newCompleted, newTotal),
+            950
+          );
+        } catch (err) {
+          console.error("Roadmap update failed:", err);
+        }
+      }
+
+      if (completeNextBtn) {
+        completeNextBtn.addEventListener("click", () => {
+          const nextTask = roadmapTasks.find((t) => t.status !== "completed");
+          if (nextTask) completeTaskOnRoadmap(nextTask.id);
+        });
+      }
+
+      // Initial render and point-to-point animation on load
+      const initialCompleted = roadmapTasks.filter((t) => t.status === "completed").length;
+      const totalCount = roadmapTasks.length;
+      let prevSeen = 0;
+      try {
+        const stored = localStorage.getItem(`roadmap_completed_${activeStudentId}`);
+        if (stored !== null) {
+          prevSeen = Math.min(initialCompleted, Math.max(0, parseInt(stored, 10) || 0));
+        } else {
+          prevSeen = Math.max(0, initialCompleted - 1);
+        }
+        localStorage.setItem(`roadmap_completed_${activeStudentId}`, String(initialCompleted));
+      } catch (_) {
+        prevSeen = Math.max(0, initialCompleted - 1);
+      }
+
+      renderPins(roadmapTasks);
+      const fromF = fractionForCount(prevSeen, totalCount);
+      const toF = fractionForCount(initialCompleted, totalCount);
+      progressPath.style.strokeDashoffset = `${Math.max(0, totalLen - totalLen * fromF)}`;
+      if (toF > 0) {
+        setTimeout(() => animateProgress(fromF, toF, 1100), 180);
+      }
     }
   });
 </script>

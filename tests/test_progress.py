@@ -249,3 +249,36 @@ class TestDatabaseAndRoutes:
             },
         )
         assert resp.status_code == 400
+
+    def test_roadmap_renders_and_toggles_task_status(self, client, db_path):
+        saved = seed_student(db_path)
+        sid = saved["student_id"]
+        with database.db_session(db_path) as conn:
+            conn.execute(
+                "INSERT INTO preparation_tasks (student_id, title, category, due_date, status) VALUES (?, ?, ?, ?, ?)",
+                (sid, "Target Interview Day", "Interview Milestone", "2026-12-30", "pending"),
+            )
+            cur = conn.execute(
+                "INSERT INTO preparation_tasks (student_id, title, category, due_date, status) VALUES (?, ?, ?, ?, ?)",
+                (sid, "Quantitative Basics", "Aptitude", "2026-12-27", "pending"),
+            )
+            task_id = cur.lastrowid
+
+        page_html = client.get(f"/progress?student={sid}").get_data(as_text=True)
+        assert "Animated Preparation Roadmap" in page_html
+        assert 'id="roadmap-svg"' in page_html
+
+        resp = client.post(
+            "/progress",
+            data={
+                "action": "toggle_roadmap_task",
+                "student_id": str(sid),
+                "task_id": str(task_id),
+                "status": "completed",
+            },
+        )
+        assert resp.status_code == 200
+        payload = resp.get_json()
+        assert payload["ok"] is True
+        assert payload["task_metrics"]["completed"] == 1
+        assert payload["task_metrics"]["completion_percent"] == 100.0

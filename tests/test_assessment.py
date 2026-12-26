@@ -633,3 +633,17 @@ class TestProgressBarGraph:
         assert "+30.0% since Attempt 1" in html
         assert '"attempt_labels": ["Attempt 1", "Attempt 2"]' in html
         assert '"overall_scores": [60.0, 90.0]' in html
+
+    def test_assessment_submission_automatically_creates_study_plan(self, client, db_path):
+        resp = client.post("/assessment", data=valid_form(), follow_redirects=True)
+        html = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+        assert "Study Plan Created" in html
+        assert 'id="auto-study-plan-card"' in html
+
+        tasks = rows(
+            db_path,
+            "SELECT * FROM preparation_tasks WHERE student_id = ? AND category != ?",
+            (1, "Interview Milestone"),
+        )
+        assert len(tasks) > 0

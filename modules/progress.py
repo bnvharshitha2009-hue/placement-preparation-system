@@ -18,7 +18,7 @@ What this module does
 import sqlite3
 from datetime import date, datetime
 
-from flask import current_app, flash, redirect, render_template, request, url_for
+from flask import current_app, flash, jsonify, redirect, render_template, request, url_for
 
 from database import DB_ERRORS, db_session, fetch_all, fetch_one
 from modules import auth as auth_module
@@ -122,10 +122,10 @@ def get_preparation_tasks(student_id, db_path=None):
     rows = fetch_all(
         """
         SELECT id, student_id, skill_assessment_id, title, description,
-               category, due_date, status, created_at, completed_at
+               category, due_date, time_slot, sort_order, status, created_at, completed_at
         FROM preparation_tasks
         WHERE student_id = ?
-        ORDER BY due_date ASC, id ASC
+        ORDER BY due_date ASC, sort_order ASC, id ASC
         """,
         (student_id,),
         db_path,
@@ -792,6 +792,7 @@ def build_dashboard_data(student_id=None, db_path=None):
             "not_found_error": not_found_error,
             "quiz_metrics": quiz_metrics,
             "task_metrics": task_metrics,
+            "roadmap_tasks": [],
             "topic_scores": topic_scores,
             "weak_topics": weak_topics,
             "strong_topics": strong_topics,
@@ -817,6 +818,7 @@ def build_dashboard_data(student_id=None, db_path=None):
 
     quiz_metrics = calculate_quiz_metrics(practice_rows)
     task_metrics = calculate_task_metrics(task_rows)
+    roadmap_tasks = [t for t in task_rows if t.get("category") != MILESTONE_CATEGORY]
     topic_scores = calculate_topic_scores(practice_rows, assessment_rows)
     weak_topics = identify_weak_topics(assessment_rows, topic_scores)
     strong_topics = identify_strong_topics(assessment_rows, topic_scores)
@@ -874,6 +876,7 @@ def build_dashboard_data(student_id=None, db_path=None):
         "not_found_error": None,
         "quiz_metrics": quiz_metrics,
         "task_metrics": task_metrics,
+        "roadmap_tasks": roadmap_tasks,
         "topic_scores": topic_scores,
         "weak_topics": weak_topics,
         "strong_topics": strong_topics,
@@ -896,6 +899,28 @@ def handle_progress_request(db_path):
     POST /progress               -> validate and save a new practice quiz result
     """
     if request.method == "POST":
+        action = (request.form.get("action") or "").strip()
+        if action == "toggle_roadmap_task":
+            student_id = request.form.get("student_id", type=int)
+            task_id = request.form.get("task_id", type=int)
+            new_status = (request.form.get("status") or "completed").strip()
+            if not student_id or not task_id:
+                return jsonify({"ok": False, "error": "Invalid task or student."}), 400
+            try:
+                from modules import planner as planner_module
+                planner_module.apply_task_status(task_id, student_id, new_status, db_path=db_path)
+                updated_rows = get_preparation_tasks(student_id, db_path)
+                updated_metrics = calculate_task_metrics(updated_rows)
+                updated_roadmap = [t for t in updated_rows if t.get("category") != MILESTONE_CATEGORY]
+                return jsonify({
+                    "ok": True,
+                    "task_metrics": updated_metrics,
+                    "roadmap_tasks": updated_roadmap,
+                }), 200
+            except (DB_ERRORS, ValueError) as exc:
+                current_app.logger.exception("Could not update roadmap task")
+                return jsonify({"ok": False, "error": str(exc)}), 500
+
         data, errors = validate_practice_form(request.form)
         student_id = data["student_id"]
 
@@ -959,6 +984,7 @@ def handle_progress_request(db_path):
             "not_found_error": None,
             "quiz_metrics": calculate_quiz_metrics([]),
             "task_metrics": calculate_task_metrics([]),
+            "roadmap_tasks": [],
             "topic_scores": [],
             "weak_topics": [],
             "strong_topics": [],

@@ -27,9 +27,9 @@ import csv
 import os
 import re
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
-from flask import current_app, flash, redirect, render_template, request, session, url_for
+from flask import current_app, flash, has_request_context, redirect, render_template, request, session, url_for
 
 from database import DB_ERRORS, db_session, fetch_all, fetch_one
 from modules import assessment_catalog as catalog
@@ -559,6 +559,13 @@ def save_assessment(student, ratings, db_path=None, scores=None):
             "UPDATE user_logins SET student_id = ? WHERE gmail = ?",
             (student_id, email),
         )
+        if has_request_context():
+            logged_user = auth_module.get_logged_in_user(db_path)
+            if logged_user and logged_user.get("id"):
+                conn.execute(
+                    "UPDATE user_logins SET student_id = ? WHERE id = ?",
+                    (student_id, logged_user["id"]),
+                )
     return {"student_id": student_id, "assessed_at": assessed_at}
 
 
@@ -897,6 +904,54 @@ def handle_assessment_request(db_path):
                 "question_set": data["question_set"],
                 "answers": data["answers"],
             }
+            # Automatically evaluate skill gaps and create a personalized study plan.
+            try:
+                from modules import planner as planner_module
+
+                latest_assessment = get_latest_assessment(saved["student_id"], db_path)
+                if latest_assessment is not None:
+                    raw_date = (request.form.get("interview_date") or "").strip()
+                    interview_dt = None
+                    if raw_date:
+                        try:
+                            parsed_dt = date.fromisoformat(raw_date)
+                            if parsed_dt >= date.today():
+                                interview_dt = parsed_dt
+                        except ValueError:
+                            interview_dt = None
+                    if interview_dt is None:
+                        interview_dt = date.today() + timedelta(days=14)
+
+                    raw_hours = (request.form.get("hours_per_day") or "").strip()
+                    try:
+                        hours_per_day = int(raw_hours)
+                        if not (
+                            planner_module.MIN_HOURS_PER_DAY
+                            <= hours_per_day
+                            <= planner_module.MAX_HOURS_PER_DAY
+                        ):
+                            hours_per_day = planner_module.DEFAULT_HOURS_PER_DAY
+                    except ValueError:
+                        hours_per_day = planner_module.DEFAULT_HOURS_PER_DAY
+
+                    assessment_ids = planner_module._get_latest_assessment_ids(
+                        saved["student_id"], latest_assessment["assessed_at"], db_path
+                    )
+                    generated_plan = planner_module.generate_study_plan(
+                        latest_assessment,
+                        interview_dt,
+                        hours_per_day=hours_per_day,
+                        assessment_ids=assessment_ids,
+                    )
+                    planner_module.save_plan(
+                        saved["student_id"],
+                        interview_dt,
+                        generated_plan["tasks"],
+                        db_path,
+                        schedule_config=generated_plan["schedule_config"],
+                    )
+            except DB_ERRORS:
+                current_app.logger.exception("Could not auto-create study plan after assessment")
         except (*DB_ERRORS, ValueError):
             current_app.logger.exception("Could not save the skill assessment")
             return _render_form(
@@ -936,6 +991,13 @@ def handle_assessment_request(db_path):
                 except ValueError:
                     review = None
 
+        auto_plan = None
+        try:
+            from modules import planner as planner_module
+            auto_plan = planner_module.get_student_plan(student_id, db_path)
+        except DB_ERRORS:
+            auto_plan = None
+
         return render_template(
             "assessment.html",
             view="result",
@@ -943,6 +1005,7 @@ def handle_assessment_request(db_path):
             chart_data=build_assessment_chart_data(result, history=history),
             review=review,
             question_set=question_set,
+            auto_plan=auto_plan,
         ), 200
 
     tab = request.args.get("tab") or "general"
